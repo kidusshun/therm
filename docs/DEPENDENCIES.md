@@ -26,7 +26,7 @@ SQLite history is planned for a later phase; this baseline continues building th
 
 AppKit/Cocoa, Foundation, SwiftUI, WidgetKit, IOKit, ServiceManagement, Security, UserNotifications, CoreWLAN, CoreLocation, DiskArbitration, and other linked system frameworks come from the selected Apple SDK. Runtime usage and private hardware APIs still require the planned compatibility review.
 
-The project retains an optional Intel Power Gadget framework reference. It is not fetched or required by the verified arm64 build; Intel support is outside the initial Therm scope. Existing bundled tools, helpers, widgets, and peripheral/remote modules are still present at this phase and are scheduled for pruning or replacement.
+The project retains an optional Intel Power Gadget framework reference. It is not fetched or required by the verified arm64 build; Intel support is outside the initial Therm scope. Phase 2 removes tools, helpers, desktop widgets, and peripheral/remote modules from the active app dependency graph and bundle. Their upstream source and target definitions remain for reference. The privileged client is retained outside the build only for mocked regression tests. No new package dependency was added.
 
 The Xcode project has no Swift Package Manager references. No CocoaPods/Carthage fetch is part of the local build. SwiftLint is an optional local executable used by an inherited build script; no installer or package download runs when it is absent.
 

@@ -1,7 +1,7 @@
 # Therm implementation plan for the Stats fork
 
 Created: 2026-10-26  
-Status: Phase 1 complete; Phase 2 is next. See the [baseline record](docs/PHASE_1_BASELINE.md).  
+Status: Phase 2 implementation and GPT-6.1 Sol code review complete; native visual acceptance remains blocked by Computer Use permissions. See [Phase 2 verification](docs/PHASE_2_LOCAL_READONLY.md). Phase 3 is next.
 Specification: [Therm PRD](docs/THERM_PRD.md), copied from the agreed Therm specification on this date.  
 Fork: https://github.com/kidusshun/therm  
 Upstream baseline: `exelban/stats` at `5cf09a8cb0561ff24c28be4e5374d579d0601818` (`v3.0.23`).
@@ -52,13 +52,13 @@ Phase 1 has been implemented and verified with unsigned arm64 builds, artifact c
 
 **Start in:** `Stats/AppDelegate.swift`, `Kit/plugins/SystemStats.swift`, `Kit/plugins/Updater.swift`, `Kit/module/reader.swift`, `Kit/helpers.swift`, `Kit/process.swift`, `Modules/Remote/`, `Modules/Net/`, `Modules/Sensors/`, and `SMC/Helper/`.
 
-- [ ] Remove Remote module construction, account/authentication flows, MQTT/remote-control connections, remote metric sends, and account/support prompts from startup and runtime paths.
-- [ ] Remove update checks, upstream update/download links that execute updates, public-IP requests, reachability probes, and inherited background schedules. The v1 monitor should not initiate external network traffic.
-- [ ] Remove fan writes and all fan-control UI/helper paths while retaining read-only RPM sampling. Remove helper update/registration calls from startup; do not install or activate the upstream helper.
-- [ ] Remove process-killing controls and related user actions. Distinguish app/subprocess lifecycle cleanup from controls that terminate unrelated monitored processes.
-- [ ] Remove Bluetooth/peripheral batteries, clocks, desktop widgets, remote monitoring, and their sampling from the active app. Update target dependencies/resources so excluded features cannot initialize indirectly.
-- [ ] Keep notifications and login startup off by default. Remove implicit permission prompts from startup and threshold delivery.
-- [ ] Remove upstream credentials, signing/notarization assumptions, and release automation from the Therm development path without modifying the user's existing Stats installation or data.
+- [x] Remove Remote module construction, account/authentication flows, MQTT/remote-control connections, remote metric sends, and account/support prompts from startup and runtime paths.
+- [x] Remove update checks, upstream update/download links that execute updates, public-IP requests, reachability probes, and inherited background schedules. The v1 monitor should not initiate external network traffic.
+- [x] Remove fan writes and all fan-control UI/helper paths while retaining read-only RPM sampling. Remove helper update/registration calls from startup; do not install or activate the upstream helper.
+- [x] Remove process-killing controls and related user actions. Distinguish app/subprocess lifecycle cleanup from controls that terminate unrelated monitored processes.
+- [x] Remove Bluetooth/peripheral batteries, clocks, desktop widgets, remote monitoring, and their sampling from the active app. Update target dependencies/resources so excluded features cannot initialize indirectly.
+- [x] Keep notifications and login startup off by default. Remove implicit permission prompts from startup and threshold delivery.
+- [x] Remove upstream credentials, signing/notarization assumptions, and release automation from the Therm development path without modifying the user's existing Stats installation or data.
 
 **Complete when:** startup and an idle run have no external requests, permission prompts, helper actions, fan writes, or unrelated feature polling. Verify this with inspected call paths and an observed local run after containment.
 

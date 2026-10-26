@@ -2,7 +2,7 @@
 
 This is [kidusshun/therm](https://github.com/kidusshun/therm), the Therm fork of Stats. Start with the [local development workflow](docs/DEVELOPMENT.md), [implementation plan](IMPLEMENTATION_PLAN.md), and [Therm PRD](docs/THERM_PRD.md).
 
-Phase 1 provides a separate app identity and a compile-only baseline. Runtime startup containment is the next phase. The original Stats documentation below describes the upstream distribution and its installation process.
+Phase 2 removes upstream network, control, helper, and unrelated module paths from the active Therm build. See the [verification record](docs/PHASE_2_LOCAL_READONLY.md) for checks and limitations. The original Stats documentation below describes the upstream distribution and its installation process.
 
 # Stats
 
