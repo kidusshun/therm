@@ -165,3 +165,8 @@ leveldb:
 	cd $(PWD)/leveldb-source/build && cmake -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_BUILD_TYPE=Release .. && cmake --build .
 	cp $(PWD)/leveldb-source/build/libleveldb.a $(PWD)/Kit/lldb/libleveldb.a
 	rm -rf $(PWD)/leveldb-source
+
+test-local-network:
+	python3 Kit/scripts/test-local-network.py
+
+.PHONY: test-local-network
