@@ -13,7 +13,7 @@ import Cocoa
 import Kit
 import IOKit.ps
 
-struct Battery_Usage: Codable, RemoteType {
+struct Battery_Usage: Codable {
     var powerSource: String = ""
     var state: String? = nil
     var isCharged: Bool = false
@@ -67,7 +67,6 @@ public class Battery: Module {
     private let popupView: Popup
     private let settingsView: Settings
     private let portalView: Portal
-    private let notificationsView: Notifications
     
     private var usageReader: UsageReader? = nil
     private var processReader: ProcessReader? = nil
@@ -83,14 +82,12 @@ public class Battery: Module {
         self.settingsView = Settings(.battery)
         self.popupView = Popup(.battery)
         self.portalView = Portal(.battery, height: 70)
-        self.notificationsView = Notifications(.battery)
         
         super.init(
             moduleType: .battery,
             popup: self.popupView,
             settings: self.settingsView,
             portal: self.portalView,
-            notifications: self.notificationsView
         )
         guard self.available else { return }
         
@@ -120,13 +117,15 @@ public class Battery: Module {
     
     public override func willTerminate() {
         guard self.isAvailable() else { return }
-        self.notificationsView.willTerminate()
     }
     
     public override func isAvailable() -> Bool {
         let snapshot = IOPSCopyPowerSourcesInfo().takeRetainedValue()
         let sources = IOPSCopyPowerSourcesList(snapshot).takeRetainedValue() as Array
-        return !sources.isEmpty
+        return sources.contains { source in
+            let description = IOPSGetPowerSourceDescription(snapshot, source).takeUnretainedValue() as? [String: Any]
+            return description?[kIOPSTypeKey] as? String == kIOPSInternalBatteryType
+        }
     }
     
     private func usageCallback(_ raw: Battery_Usage?) {
@@ -134,7 +133,6 @@ public class Battery: Module {
         
         self.popupView.usageCallback(value)
         self.portalView.loadCallback(value)
-        self.notificationsView.usageCallback(value)
         
         self.menuBar.widgets.filter{ $0.isActive }.forEach { (w: SWidget) in
             switch w.item {

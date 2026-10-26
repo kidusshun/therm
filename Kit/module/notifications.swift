@@ -94,6 +94,7 @@ open class NotificationsWrapper: NSStackView {
     }
     
     private func showNotification(id: String, title: String, subtitle: String? = nil) {
+        guard Store.shared.bool(key: "notificationsEnabled", defaultValue: false) else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         if let value = subtitle {
@@ -104,11 +105,9 @@ open class NotificationsWrapper: NSStackView {
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         let center = UNUserNotificationCenter.current()
         
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        center.add(request) { (error: Error?) in
-            if let err = error {
-                print(err)
-            }
+        center.getNotificationSettings { settings in
+            guard settings.authorizationStatus == .authorized else { return }
+            center.add(request)
         }
     }
 }

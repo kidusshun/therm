@@ -349,6 +349,7 @@ public class SMC {
         return list
     }
     
+    #if !THERM_READ_ONLY
     public func write(_ key: String, _ newValue: Int) -> kern_return_t {
         guard (0...16383).contains(newValue) else { return kIOReturnBadArgument }
         var value = SMCVal_t(key)
@@ -362,6 +363,7 @@ public class SMC {
         
         return write(value)
     }
+    #endif
     
     // MARK: - fans
     
@@ -377,6 +379,7 @@ public class SMC {
         #endif
     }
     
+    #if !THERM_READ_ONLY
     public func setFanMode(_ id: Int, mode: FanMode) {
         guard (0...9).contains(id) else {
             print("Error: invalid fan id \(id)")
@@ -466,7 +469,9 @@ public class SMC {
         }
         #endif
     }
+    #endif
     
+    #if !THERM_READ_ONLY
     public func setFanSpeed(_ id: Int, speed: Int) {
         guard (0...9).contains(id), speed >= 0 else {
             print("Error: invalid fan id or speed")
@@ -530,16 +535,20 @@ public class SMC {
         }
         #endif
     }
+    #endif
     
     // MARK: - Apple Silicon Fan Control
     
     #if arch(arm64)
     /// Format SMC error for logging with context
+    #if !THERM_READ_ONLY
     private func smcError(_ operation: String, key: String, result: kern_return_t) -> String {
         let errorDesc = String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"
         return "[\(key)] \(operation) failed: \(errorDesc) (0x\(String(result, radix: 16)))"
     }
+    #endif
     
+    #if !THERM_READ_ONLY
     private func writeWithRetry(_ value: SMCVal_t, maxAttempts: Int = 10, delayMicros: UInt32 = 50_000) -> Bool {
         let mutableValue = value
         var lastResult: kern_return_t = kIOReturnSuccess
@@ -555,7 +564,9 @@ public class SMC {
         print(smcError("write", key: value.key, result: lastResult))
         return false
     }
+    #endif
     
+    #if !THERM_READ_ONLY
     private func unlockFanControl(fanId: Int) -> Bool {
         // Try direct mode write first (works on M5+ without Ftst)
         let modeKey = fanModeKey(fanId)
@@ -591,7 +602,9 @@ public class SMC {
         
         return retryModeWrite(fanId: fanId, maxAttempts: 300)
     }
+    #endif
     
+    #if !THERM_READ_ONLY
     private func retryModeWrite(fanId: Int, maxAttempts: Int) -> Bool {
         let modeKey = fanModeKey(fanId)
         var modeVal = SMCVal_t(modeKey)
@@ -603,7 +616,9 @@ public class SMC {
         modeVal.bytes[0] = 1
         return writeWithRetry(modeVal, maxAttempts: maxAttempts, delayMicros: 100_000)
     }
+    #endif
     
+    #if !THERM_READ_ONLY
     public func resetFanControl() -> Bool {
         var value = SMCVal_t("Ftst")
         let result = read(&value)
@@ -630,6 +645,7 @@ public class SMC {
         }
         return success
     }
+    #endif
     
     #endif
     
@@ -684,6 +700,7 @@ public class SMC {
         return kIOReturnSuccess
     }
     
+    #if !THERM_READ_ONLY
     private func write(_ value: SMCVal_t) -> kern_return_t {
         guard value.key.count == 4, value.key.utf8.count == 4 else { return kIOReturnBadArgument }
         var input = SMCKeyData_t()
@@ -712,6 +729,7 @@ public class SMC {
         
         return kIOReturnSuccess
     }
+    #endif
     
     private func call(_ index: UInt8, input: inout SMCKeyData_t, output: inout SMCKeyData_t) -> kern_return_t {
         let inputSize = MemoryLayout<SMCKeyData_t>.stride

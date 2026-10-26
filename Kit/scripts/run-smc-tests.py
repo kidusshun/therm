@@ -46,7 +46,7 @@ def helper_source():
     server = (ROOT / "SMC/Helper/main.swift").read_text()
     state = swift_block(server, "final class HelperConnectionState {")
     state = state.replace("NSXPCConnection", "FakeHelperClientConnection")
-    client = (ROOT / "Kit/helpers.swift").read_text()
+    client = (ROOT / "SMC/LegacyHelperClient.swift").read_text()
     methods = "\n".join(swift_block(client, declaration) for declaration in (
         "private func reinstall()",
         "private func helper(_ completion:",

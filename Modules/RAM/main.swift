@@ -12,7 +12,9 @@
 import Cocoa
 import Kit
 
-public struct RAM_Usage: Codable, RemoteType {
+
+
+public struct RAM_Usage: Codable {
     var total: Double
     var used: Double
     var free: Double
@@ -35,10 +37,7 @@ public struct RAM_Usage: Codable, RemoteType {
         get { Double((self.total - self.free) / self.total) }
     }
     
-    public func remote() -> Data? {
-        let string = "\(self.total),\(self.used),\(self.pressure.level),\(self.swap.used)$"
-        return string.data(using: .utf8)
-    }
+
 }
 
 public struct Swap: Codable {
@@ -56,7 +55,6 @@ public class RAM: Module {
     private let popupView: Popup
     private let settingsView: Settings
     private let portalView: Portal
-    private let notificationsView: Notifications
     private let previewView: Preview
     
     private var usageReader: UsageReader? = nil
@@ -94,15 +92,12 @@ public class RAM: Module {
         Store.shared.string(key: "\(self.name)_textWidgetValue", defaultValue: "$mem.used/$mem.total ($pressure.value)")
     }
     
-    private var systemWidgetsUpdatesState: Bool {
-        self.userDefaults?.bool(forKey: "systemWidgetsUpdates_state") ?? false
-    }
+
     
     public init() {
         self.settingsView = Settings(.RAM)
         self.popupView = Popup(.RAM)
         self.portalView = Portal(.RAM, height: 80)
-        self.notificationsView = Notifications(.RAM)
         self.previewView = Preview(.RAM)
         
         super.init(
@@ -110,7 +105,6 @@ public class RAM: Module {
             popup: self.popupView,
             settings: self.settingsView,
             portal: self.portalView,
-            notifications: self.notificationsView,
             preview: self.previewView
         )
         guard self.available else { return }
@@ -152,7 +146,6 @@ public class RAM: Module {
         
         self.popupView.loadCallback(value)
         self.portalView.callback(value)
-        self.notificationsView.loadCallback(value)
         self.previewView.loadCallback(value)
         
         let total: Double = value.total == 0 ? 1 : value.total
@@ -242,8 +235,6 @@ public class RAM: Module {
             }
         }
         
-        if self.systemWidgetsUpdatesState {
-            SystemWidgetUpdates.shared.update(value, key: "RAM@UsageReader", kinds: [RAM_entry.kind, "UnitedWidget"], defaults: self.userDefaults)
-        }
+
     }
 }

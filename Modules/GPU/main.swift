@@ -54,16 +54,10 @@ public struct GPU_Info: Codable {
         self.tilerUtilization = tiler
     }
     
-    public func remote() -> String {
-        var id = self.id
-        if self.id.isEmpty {
-            id = "0"
-        }
-        return "\(id),1,\(self.utilization ?? 0),\(self.renderUtilization ?? 0),\(self.tilerUtilization ?? 0),,"
-    }
+
 }
 
-public class GPUs: Codable, RemoteType {
+public class GPUs: Codable {
     private var queue: DispatchQueue = DispatchQueue(label: "eu.exelban.Stats.GPU.SynchronizedArray")
     
     private var _list: [GPU_Info] = []
@@ -92,24 +86,13 @@ public class GPUs: Codable, RemoteType {
         return self.list.filter{ $0.state && $0.utilization != nil }.sorted{ $0.utilization ?? 0 > $1.utilization ?? 0 }
     }
     
-    public func remote() -> Data? {
-        var string = "\(self.list.count),"
-        for (i, v) in self.list.enumerated() {
-            string += v.remote()
-            if i != self.list.count {
-                string += ","
-            }
-        }
-        string += "$"
-        return string.data(using: .utf8)
-    }
+
 }
 
 public class GPU: Module {
     private let popupView: Popup
     private let settingsView: Settings
     private let portalView: Portal
-    private let notificationsView: Notifications
     private let previewView: Preview
     
     private var infoReader: InfoReader? = nil
@@ -120,9 +103,7 @@ public class GPU: Module {
         Store.shared.bool(key: "\(self.config.name)_showType", defaultValue: false)
     }
     
-    private var systemWidgetsUpdatesState: Bool {
-        self.userDefaults?.bool(forKey: "systemWidgetsUpdates_state") ?? false
-    }
+
     
     private var textValue: String {
         Store.shared.string(key: "\(self.name)_textWidgetValue", defaultValue: "$usage - $fps")
@@ -132,7 +113,6 @@ public class GPU: Module {
         self.popupView = Popup(.GPU)
         self.settingsView = Settings(.GPU)
         self.portalView = Portal(.GPU, height: 70)
-        self.notificationsView = Notifications(.GPU)
         self.previewView = Preview(.GPU)
         
         super.init(
@@ -140,7 +120,6 @@ public class GPU: Module {
             popup: self.popupView,
             settings: self.settingsView,
             portal: self.portalView,
-            notifications: self.notificationsView,
             preview: self.previewView,
         )
         guard self.available else { return }
@@ -180,7 +159,6 @@ public class GPU: Module {
         
         self.popupView.loadCallback(selectedGPU)
         self.portalView.callback(selectedGPU)
-        self.notificationsView.usageCallback(utilization)
         self.previewView.loadCallback(selectedGPU)
         
         self.menuBar.widgets.filter{ $0.isActive }.forEach { (w: SWidget) in
@@ -220,8 +198,6 @@ public class GPU: Module {
             }
         }
         
-        if self.systemWidgetsUpdatesState {
-            SystemWidgetUpdates.shared.update(selectedGPU, key: "GPU@InfoReader", kinds: [GPU_entry.kind, "UnitedWidget"], defaults: self.userDefaults)
-        }
+
     }
 }

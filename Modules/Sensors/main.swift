@@ -17,7 +17,6 @@ public class Sensors: Module {
     private let popupView: Popup
     private let settingsView: Settings
     private let portalView: Portal
-    private let notificationsView: Notifications
     
     private var fanValueState: FanValue {
         FanValue(rawValue: Store.shared.string(key: "\(self.config.name)_fanValue", defaultValue: "percentage")) ?? .percentage
@@ -29,7 +28,6 @@ public class Sensors: Module {
         self.settingsView = Settings(.sensors)
         self.popupView = Popup()
         self.portalView = Portal(.sensors)
-        self.notificationsView = Notifications(.sensors)
         self.selectedSensor = Store.shared.string(key: "\(ModuleType.sensors.stringValue)_sensor", defaultValue: "Average System Total")
         
         super.init(
@@ -37,7 +35,6 @@ public class Sensors: Module {
             popup: self.popupView,
             settings: self.settingsView,
             portal: self.portalView,
-            notifications: self.notificationsView
         )
         guard self.available else { return }
         
@@ -48,7 +45,6 @@ public class Sensors: Module {
         self.settingsView.setList(self.sensorsReader?.list.sensors)
         self.popupView.setup(self.sensorsReader?.list.sensors)
         self.portalView.setup(self.sensorsReader?.list.sensors)
-        self.notificationsView.setup(self.sensorsReader?.list.sensors)
         
         self.settingsView.callback = { [weak self] in
             self?.sensorsReader?.read()
@@ -63,7 +59,6 @@ public class Sensors: Module {
                     self?.popupView.setup(self?.sensorsReader?.list.sensors)
                     self?.portalView.setup(self?.sensorsReader?.list.sensors)
                     self?.settingsView.setList(self?.sensorsReader?.list.sensors)
-                    self?.notificationsView.setup(self?.sensorsReader?.list.sensors)
                 }
             }
         }
@@ -74,7 +69,6 @@ public class Sensors: Module {
                     self?.popupView.setup(self?.sensorsReader?.list.sensors)
                     self?.portalView.setup(self?.sensorsReader?.list.sensors)
                     self?.settingsView.setList(self?.sensorsReader?.list.sensors)
-                    self?.notificationsView.setup(self?.sensorsReader?.list.sensors)
                 }
             }
         }
@@ -87,24 +81,13 @@ public class Sensors: Module {
         self.setReaders([self.sensorsReader])
     }
     
-    public override func willTerminate() {
-        guard SMCHelper.shared.isActive(), let reader = self.sensorsReader else { return }
-        
-        reader.list.sensors.filter({ $0 is Fan }).forEach { (s: Sensor_p) in
-            if let f = s as? Fan, let mode = f.customMode {
-                if !mode.isAutomatic {
-                    SMCHelper.shared.setFanMode(f.id, mode: FanMode.automatic.rawValue)
-                }
-            }
-        }
-    }
+
     
     private func usageCallback(_ raw: Sensors_List?) {
         guard let value = raw, self.enabled else { return }
         
         self.popupView.usageCallback(value.sensors)
         self.portalView.usageCallback(value.sensors)
-        self.notificationsView.usageCallback(value.sensors)
         
         let activeWidgets = self.menuBar.widgets.filter{ $0.isActive }
         self.sensorsReader?.sleepMode(state: activeWidgets.contains(where: {$0.item is Label}) && activeWidgets.count == 1)

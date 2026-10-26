@@ -83,23 +83,11 @@ internal class UsageReader: Reader<Battery_Usage> {
         }
         
         let descriptions = psList.compactMap { IOPSGetPowerSourceDescription(psInfo, $0).takeUnretainedValue() as? [String: Any] }
-        guard let list = descriptions.first(where: { $0[kIOPSTypeKey] as? String == kIOPSInternalBatteryType }) ?? descriptions.first else {
+        guard let list = descriptions.first(where: { $0[kIOPSTypeKey] as? String == kIOPSInternalBatteryType }) else {
             return
         }
         
         self.usage.ups = nil
-        if let ups = descriptions.first(where: { $0[kIOPSTypeKey] as? String == kIOPSUPSType }) {
-            let state = ups[kIOPSPowerSourceStateKey] as? String ?? "AC Power"
-            self.usage.ups = UPS_Usage(
-                name: ups[kIOPSNameKey] as? String ?? "",
-                powerSource: state,
-                isBatteryPowered: state == "UPS Power",
-                isCharged: ups[kIOPSIsChargedKey] as? Bool ?? false,
-                isCharging: ups[kIOPSIsChargingKey] as? Bool ?? false,
-                level: Double(ups[kIOPSCurrentCapacityKey] as? Int ?? 0) / 100,
-            )
-        }
-        
         let powerSource = list[kIOPSPowerSourceStateKey] as? String
         let isCharging = self.getBoolValue("IsCharging" as CFString)
         let level = list[kIOPSCurrentCapacityKey] as? Int

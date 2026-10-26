@@ -39,27 +39,29 @@ def verify(app: Path) -> None:
                     f"isolated bundle: {path.relative_to(app)}")
         require("TeamId" not in nested, f"no upstream team metadata: {path.relative_to(app)}")
 
-    widget_info = read_plist(app / "Contents/PlugIns/WidgetsExtension.appex/Contents/Info.plist")
-    for key in ["CFBundleVersion", "CFBundleShortVersionString"]:
-        require(info[key] == widget_info[key], f"app and widget versions match: {key}")
-    suite = info["ThermWidgetSuite"]
-    require(suite == widget_info["ThermWidgetSuite"], "app and widget use the same preferences suite")
-    require(suite.endswith(BUNDLE_ID + ".widgets") and "$" not in suite,
-            "widget suite is resolved and belongs to Therm")
-    for relative in ["Stats/Supporting Files/Stats.entitlements", "Widgets/Supporting Files/Widgets.entitlements"]:
-        groups = read_plist(ROOT / relative)["com.apple.security.application-groups"]
-        require(groups == ["$(TeamIdentifierPrefix)" + BUNDLE_ID + ".widgets"],
-                f"matching app-group entitlement: {relative}")
+    expected = {"Kit.framework", "CPU.framework", "GPU.framework", "RAM.framework", "Disk.framework", "Net.framework", "Sensors.framework", "Battery.framework"}
+    frameworks = {path.name for path in (app / "Contents/Frameworks").glob("*.framework")}
+    require(frameworks == expected, "only local monitoring frameworks are embedded")
+    for directory in ["PlugIns", "Library", "Helpers"]:
+        path = app / "Contents" / directory
+        require(not path.exists() or not any(path.rglob("*")), f"no embedded excluded products: {directory}")
+    resources = app / "Contents/Resources"
+    require(not any(resources.glob("*.sh")) and not (resources / "smc").exists(), "no updater/install/control executables")
+    require("ThermWidgetSuite" not in info, "no desktop-widget preferences suite")
+    require(read_plist(ROOT / "Stats/Supporting Files/Stats.entitlements") == {}, "no inherited app-group/location entitlements")
 
-    helper_id = BUNDLE_ID + ".SMC.Helper"
-    daemon = read_plist(app / f"Contents/Library/LaunchDaemons/{helper_id}.plist")
-    require(daemon["Label"] == helper_id and daemon["MachServices"] == {helper_id: True},
-            "helper has its own launchd/Mach service")
-    require(daemon["AssociatedBundleIdentifiers"] == [BUNDLE_ID], "helper belongs only to Therm")
-    require((app / daemon["BundleProgram"]).is_file(), "renamed embedded helper exists")
-    helper_info = read_plist(ROOT / "SMC/Helper/Info.plist")
-    require(helper_info["CFBundleIdentifier"] == helper_id and "SMAuthorizedClients" not in helper_info,
-            "legacy helper metadata grants no upstream signing authority")
+    import subprocess
+    binaries = [app / "Contents/Frameworks" / name / name.removesuffix(".framework")
+                for name in sorted(frameworks)]
+    binaries.extend(path for path in (app / "Contents/MacOS").iterdir() if path.is_file())
+    for binary in binaries:
+        symbols = subprocess.check_output(["nm", "-j", str(binary)], text=True)
+        for excluded in ["SystemStats", "MQTTManager", "SMCHelper", "ConnectivityReader", "Reachability", "setFanSpeed", "setFanMode", "resetFanControl"]:
+            require(excluded not in symbols, f"no {excluded} symbols in {binary.parent.name}")
+        demangled = subprocess.check_output(["xcrun", "swift-demangle"], input=symbols, text=True)
+        require(".SMC.write(" not in demangled, f"no SMC write entry point in {binary.parent.name}")
+        require("URLSession" not in symbols and "CLLocationManager" not in symbols,
+                f"no network-client/location symbols in {binary.parent.name}")
 
     for source, name in [("LICENSE", "Stats-MIT.txt"), ("Kit/lldb/LICENSE.txt", "LevelDB-BSD.txt"),
                          ("Kit/lldb/Snappy-LICENSE.txt", "Snappy-BSD.txt")]:

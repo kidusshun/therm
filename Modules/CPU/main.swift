@@ -9,7 +9,7 @@
 import Cocoa
 import Kit
 
-public struct CPU_Load: Codable, RemoteType {
+public struct CPU_Load: Codable {
     public var totalUsage: Double = 0
     var usagePerCore: [Double] = []
     var usageECores: Double? = nil
@@ -20,14 +20,7 @@ public struct CPU_Load: Codable, RemoteType {
     var userLoad: Double = 0
     var idleLoad: Double = 0
     
-    public func remote() -> Data? {
-        var string = "1,1,\(self.totalUsage),\(self.usagePerCore.count),"
-        for c in self.usagePerCore {
-            string += "\(c),"
-        }
-        string += "$"
-        return string.data(using: .utf8)
-    }
+
 }
 
 public struct CPU_Frequency: Codable {
@@ -43,22 +36,18 @@ public struct CPU_Limit: Codable {
     var speed: Int = 0
 }
 
-public struct CPU_AverageLoad: Codable, RemoteType {
+public struct CPU_AverageLoad: Codable {
     var load1: Double = 0
     var load5: Double = 0
     var load15: Double = 0
     
-    public func remote() -> Data? {
-        let string = "1,1,\(self.load1),\(self.load5),\(self.load15)$"
-        return string.data(using: .utf8)
-    }
+
 }
 
 public class CPU: Module {
     private let popupView: Popup
     private let settingsView: Settings
     private let portalView: Portal
-    private let notificationsView: Notifications
     private let previewView: Preview
     
     private var loadReader: LoadReader? = nil
@@ -119,15 +108,12 @@ public class CPU: Module {
         return color.additional as! NSColor
     }
     
-    private var systemWidgetsUpdatesState: Bool {
-        self.userDefaults?.bool(forKey: "systemWidgetsUpdates_state") ?? false
-    }
+
     
     public init() {
         self.settingsView = Settings(.CPU)
         self.popupView = Popup(.CPU)
         self.portalView = Portal(.CPU, height: 120)
-        self.notificationsView = Notifications(.CPU)
         self.previewView = Preview(.CPU)
         
         super.init(
@@ -135,7 +121,6 @@ public class CPU: Module {
             popup: self.popupView,
             settings: self.settingsView,
             portal: self.portalView,
-            notifications: self.notificationsView,
             preview: self.previewView
         )
         guard self.available else { return }
@@ -199,7 +184,6 @@ public class CPU: Module {
         
         self.popupView.loadCallback(value)
         self.portalView.callback(value)
-        self.notificationsView.loadCallback(value)
         self.previewView.loadCallback(value)
         
         self.menuBar.widgets.filter{ $0.isActive }.forEach { [self] (w: SWidget) in
@@ -262,8 +246,6 @@ public class CPU: Module {
             }
         }
         
-        if self.systemWidgetsUpdatesState {
-            SystemWidgetUpdates.shared.update(value, key: "CPU@LoadReader", kinds: [CPU_entry.kind, "UnitedWidget"], defaults: self.userDefaults)
-        }
+
     }
 }

@@ -82,12 +82,10 @@ public struct drive: Codable {
         Store.shared.bool(key: "Disk_\(self.uuid)_popup", defaultValue: true)
     }
     
-    public func remote() -> String {
-        return "\(self.uuid),\(self.size),\(self.size-self.free),\(self.free),\(self.activity.read),\(self.activity.write)"
-    }
+
 }
 
-public class Disks: Codable, RemoteType {
+public class Disks: Codable {
     private var queue: DispatchQueue = DispatchQueue(label: "eu.exelban.Stats.Disk.SynchronizedArray")
     private var _array: [drive] = []
     public var array: [drive] {
@@ -161,18 +159,7 @@ public class Disks: Codable, RemoteType {
         self.array[idx].smart = smart
     }
     
-    public func remote() -> Data? {
-        let arr = self.array.filter({ !$0.removable })
-        var string = "\(arr.count),"
-        for (i, v) in arr.enumerated() {
-            string += v.remote()
-            if i != self.array.count {
-                string += ","
-            }
-        }
-        string += "$"
-        return string.data(using: .utf8)
-    }
+
 }
 
 public struct Disk_process: Process_p, Codable {
@@ -210,7 +197,6 @@ public class Disk: Module {
     private let popupView: Popup = Popup(.disk)
     private let settingsView: Settings = Settings(.disk)
     private let portalView: Portal = Portal(.disk, height: 120)
-    private let notificationsView: Notifications = Notifications(.disk)
     private let previewView: Preview = Preview(.disk)
     
     private var capacityReader: CapacityReader?
@@ -224,9 +210,7 @@ public class Disk: Module {
         Store.shared.string(key: "\(self.name)_textWidgetValue", defaultValue: "$capacity.free/$capacity.total")
     }
     
-    private var systemWidgetsUpdatesState: Bool {
-        self.userDefaults?.bool(forKey: "systemWidgetsUpdates_state") ?? false
-    }
+
     
     private var mainColor: NSColor {
         SColor.fromString(Store.shared.string(key: "\(self.name)_mainColor", defaultValue: SColor.secondBlue.key)).additional as! NSColor
@@ -238,7 +222,6 @@ public class Disk: Module {
             popup: self.popupView,
             settings: self.settingsView,
             portal: self.portalView,
-            notifications: self.notificationsView,
             preview: self.previewView
         )
         guard self.available else { return }
@@ -306,7 +289,6 @@ public class Disk: Module {
         }
         
         self.portalView.utilizationCallback(d)
-        self.notificationsView.utilizationCallback(d.percentage)
         
         self.menuBar.widgets.filter{ $0.isActive }.forEach { (w: SWidget) in
             switch w.item {
@@ -357,9 +339,7 @@ public class Disk: Module {
             }
         }
         
-        if self.systemWidgetsUpdatesState {
-            SystemWidgetUpdates.shared.update(d, key: "Disk@CapacityReader", kinds: [Disk_entry.kind, "UnitedWidget"], defaults: self.userDefaults)
-        }
+
     }
     
     private func activityCallback(_ value: Disks) {
