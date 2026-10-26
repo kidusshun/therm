@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>eu.exelban.Stats.SMC.Helper</string>
+	<string>com.kidusshun.Therm.SMC.Helper</string>
 	<key>MachServices</key>
 	<dict>
-		<key>eu.exelban.Stats.SMC.Helper</key>
+		<key>com.kidusshun.Therm.SMC.Helper</key>
 		<true/>
 	</dict>
 </dict>

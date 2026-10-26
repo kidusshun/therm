@@ -14,3 +14,9 @@ SMC/smc
 
 Cartfile.resolved
 web
+
+# Therm local artifacts
+Therm.app
+Therm.dmg
+Therm.dmg.zip
+.build/

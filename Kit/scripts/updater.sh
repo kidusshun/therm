@@ -1,4 +1,7 @@
 #!/bin/bash
+# Therm has no installer/update workflow at this development stage.
+printf '%s\n' 'Therm maintenance scripts are disabled during Phase 1. See docs/DEVELOPMENT.md.' >&2
+exit 1
 set -eu
 
 DMG_PATH="$HOME/Downloads/Stats.dmg"

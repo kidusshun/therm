@@ -11,6 +11,19 @@
 
 import Cocoa
 
+/// Persistent namespaces owned by this fork, independent of the upstream app.
+public enum AppIdentity {
+    public static let bundleIdentifier = "com.kidusshun.Therm"
+    public static let name = "Therm"
+    public static let helperIdentifier = bundleIdentifier + ".SMC.Helper"
+    public static let keychainService = bundleIdentifier + ".remote"
+
+    public static var widgetSuiteName: String {
+        Bundle.main.object(forInfoDictionaryKey: "ThermWidgetSuite") as? String
+            ?? bundleIdentifier + ".widgets"
+    }
+}
+
 public struct Popup_c_s {
     public let width: CGFloat = 264
     public let height: CGFloat = 300

@@ -1,3 +1,9 @@
+# Therm development fork
+
+This is [kidusshun/therm](https://github.com/kidusshun/therm), the Therm fork of Stats. Start with the [local development workflow](docs/DEVELOPMENT.md), [implementation plan](IMPLEMENTATION_PLAN.md), and [Therm PRD](docs/THERM_PRD.md).
+
+Phase 1 provides a separate app identity and a compile-only baseline. Runtime startup containment is the next phase. The original Stats documentation below describes the upstream distribution and its installation process.
+
 # Stats
 
 <a href="https://github.com/exelban/stats/releases"><p align="center"><img src="https://github.com/exelban/stats/raw/master/Stats/Supporting%20Files/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" width="120"></p></a>

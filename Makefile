@@ -1,5 +1,9 @@
-APP = Stats
-BUNDLE_ID = eu.exelban.$(APP)
+.DEFAULT_GOAL := local-build
+
+APP = Therm
+BUNDLE_ID = com.kidusshun.Therm
+LOCAL_DERIVED_DATA ?= $(CURDIR)/build/local
+LOCAL_XCODE_ARGS = -project Stats.xcodeproj -scheme Therm -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath "$(LOCAL_DERIVED_DATA)" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM=
 
 BUILD_PATH = $(PWD)/build
 APP_PATH = "$(BUILD_PATH)/$(APP).app"
@@ -8,8 +12,22 @@ WIDGET_PATH = "$(BUILD_PATH)/$(APP).app/Contents/PlugIns/WidgetsExtension.appex"
 
 .SILENT: archive notarize sign verify prepare-dmg prepare-dSYM clean next-version check history disk smc leveldb
 .PHONY: build archive notarize sign verify prepare-dmg prepare-dSYM clean next-version check history open smc leveldb test-smc
+.PHONY: local-build local-check local-build-for-testing
 
-build: test-smc clean next-version archive notarize sign verify prepare-dmg prepare-dSYM open
+# Local targets compile and inspect artifacts; they never launch or install the app.
+build: local-build
+
+local-build:
+	xcodebuild $(LOCAL_XCODE_ARGS) build
+
+local-check: local-build
+	python3 Kit/scripts/check-therm-build.py "$(LOCAL_DERIVED_DATA)/Build/Products/Debug/Therm.app"
+
+local-build-for-testing:
+	xcodebuild $(LOCAL_XCODE_ARGS) build-for-testing
+
+# The upstream release recipes below are retained for reference. They are not
+# dependencies of the default/local workflow; personal packaging is a later phase.
 
 # --- MAIN WORLFLOW FUNCTIONS --- #
 
