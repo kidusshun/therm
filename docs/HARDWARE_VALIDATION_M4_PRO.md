@@ -15,6 +15,8 @@ A second thirty-frame capture (`2026-10-27T05:03:58Z` to `05:04:30Z`) confirmed 
 
 A deliberately idle session and independent same-location CPU/GPU comparison remain pending. Ordinary development was observed during a local Xcode build; no artificial stress workload or paid compute was started. These limitations prevent claiming full Phase 3 hardware acceptance; the implementation can be reviewed independently before the requested data-layer phases.
 
+On 2026-10-27 the user deferred the deliberate-idle check and enabling native Computer Use permissions, and confirmed that no trusted CPU/GPU temperature reference is available on this Mac. These checks remain pending; they were not waived or replaced by mock/state tests.
+
 ## Observations
 
 Background coding session: `2026-10-27T04:35:56Z` to `2026-10-27T04:35:58Z` (3 frames).
