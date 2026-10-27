@@ -11,9 +11,11 @@
 
 import Cocoa
 import Kit
+import ThermMonitoring
 import IOKit.ps
 
 struct Battery_Usage: Codable {
+    var unavailableFields: Set<String> = []
     var powerSource: String = ""
     var state: String? = nil
     var isCharged: Bool = false
@@ -68,8 +70,6 @@ public class Battery: Module {
     private let settingsView: Settings
     private let portalView: Portal
     
-    private var usageReader: UsageReader? = nil
-    private var processReader: ProcessReader? = nil
     
     private var textValue: String {
         Store.shared.string(key: "\(self.name)_textWidgetValue", defaultValue: "$battery.power")
@@ -91,28 +91,11 @@ public class Battery: Module {
         )
         guard self.available else { return }
         
-        self.usageReader = UsageReader(.battery) { [weak self] value in
-            self?.usageCallback(value)
-        }
-        self.processReader = ProcessReader(.battery) { [weak self] value in
-            if let list = value {
-                self?.popupView.processCallback(list)
-            }
-        }
-        
-        self.settingsView.callback = { [weak self] in
-            DispatchQueue.global(qos: .background).async {
-                self?.usageReader?.read()
-            }
-        }
+        self.settingsView.callback = { [weak self] in self?.refreshMonitoringPresentation() }
         self.settingsView.callbackWhenUpdateNumberOfProcesses = { [weak self] in
             self?.popupView.numberOfProcessesUpdated()
-            DispatchQueue.global(qos: .background).async {
-                self?.processReader?.read()
-            }
+            self?.refreshMonitoringPresentation()
         }
-        
-        self.setReaders([self.usageReader, self.processReader])
     }
     
     public override func willTerminate() {
@@ -161,6 +144,15 @@ public class Battery: Module {
                 pairs.forEach { pair in
                     var replacement: String? = nil
                     
+                    let unavailable = (pair.key == "$capacity" && value.unavailableFields.contains("capacity")) ||
+                        (pair.key == "$adapter" && value.unavailableFields.contains("adapter")) ||
+                        (pair.key == "$charging" && value.unavailableFields.contains("adapter")) ||
+                        (pair.key == "$battery" && value.unavailableFields.contains(pair.value))
+                    if unavailable {
+                        let key = pair.value.isEmpty ? pair.key : "\(pair.key).\(pair.value)"
+                        text = text.replacingOccurrences(of: key, with: "—")
+                        return
+                    }
                     switch pair.key {
                     case "$battery":
                         switch pair.value {
@@ -271,4 +263,39 @@ public class Battery: Module {
             }
         }
     }
+    public override func consume(_ snapshot: MetricSnapshot) {
+        let time = ProcessInfo.processInfo.systemUptime
+        let usageChanged = changed(snapshot[.battery])
+        let healthChanged = changed(snapshot[.batteryHealth])
+        let sensorsChanged = changed(snapshot[.sensors])
+        if usageChanged || healthChanged || sensorsChanged {
+            guard let value = snapshot.battery.currentValue(at: time), value.powerSource != .unknown else { setMonitoringAvailable(false); return }
+            setMonitoringAvailable(true)
+            let health = snapshot.batteryHealth.currentValue(at: time)
+            var usage = Battery_Usage()
+            usage.powerSource = value.powerSource == .external ? "AC Power" : value.powerSource == .battery ? "Battery Power" : "Unknown"
+            usage.state = value.state.rawValue
+            usage.isBatteryPowered = value.powerSource == .battery
+            usage.isCharging = value.state == .charging
+            usage.isCharged = value.state == .full
+            usage.level = value.chargePercent / 100
+            usage.health = health?.healthPercent.map { Int($0.rounded()) } ?? 0
+            usage.cycles = health?.cycleCount ?? 0
+            usage.temperature = snapshot.batteryTemperature(at: time)?.measurement.currentValue(at: time)
+            let minutes = value.remainingSeconds.map { Int($0 / 60) } ?? 0
+            usage.timeToEmpty = usage.isBatteryPowered ? minutes : 0
+            usage.timeToCharge = usage.isCharging ? minutes : 0
+            usage.unavailableFields = ["power", "current", "voltage", "capacity", "adapter"]
+            if health?.healthPercent == nil { usage.unavailableFields.insert("health") }
+            if health?.cycleCount == nil { usage.unavailableFields.insert("cycles") }
+            self.usageCallback(usage)
+        }
+        if changed(snapshot[.processes]) {
+            self.popupView.processCallback(snapshot.processes.currentValue(at: time)?.entries.map {
+                TopProcess(pid: Int($0.id.pid), name: $0.name, usage: $0.cpuPercent)
+            } ?? [])
+        }
+    }
+
+
 }

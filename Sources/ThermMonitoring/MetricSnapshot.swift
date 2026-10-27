@@ -37,6 +37,39 @@ public enum MetricUpdate: Codable, Equatable, Sendable {
         }
     }
 
+    public var source: MetricSource {
+        switch self {
+        case .cpu(let v): v.source
+        case .processes(let v): v.source
+        case .memory(let v): v.source
+        case .battery(let v): v.source
+        case .batteryHealth(let v): v.source
+        case .network(let v): v.source
+        case .diskIO(let v): v.source
+        case .diskCapacity(let v): v.source
+        case .thermalState(let v): v.source
+        case .sensors(let v): v.source
+        }
+    }
+
+    func withMaximumAge(_ age: TimeInterval) -> Self {
+        switch self {
+        case .cpu(let v): .cpu(v.withMaximumAge(age))
+        case .processes(let v): .processes(v.withMaximumAge(age))
+        case .memory(let v): .memory(v.withMaximumAge(age))
+        case .battery(let v): .battery(v.withMaximumAge(age))
+        case .batteryHealth(let v): .batteryHealth(v.withMaximumAge(age))
+        case .network(let v): .network(v.withMaximumAge(age))
+        case .diskIO(let v): .diskIO(v.withMaximumAge(age))
+        case .diskCapacity(let v): .diskCapacity(v.withMaximumAge(age))
+        case .thermalState(let v): .thermalState(v.withMaximumAge(age))
+        case .sensors(let v):
+            if let samples = v.value, v.availability == .available {
+                .sensors(.init(samples.map { $0.withMaximumAge(age) }, at: v.sampledAt, source: v.source, maximumAge: age))
+            } else { .sensors(v.withMaximumAge(age)) }
+        }
+    }
+
     public static func unavailable(_ id: MetricID, status: MetricAvailability, at time: SampleTime,
                                    source: MetricSource = .notCollected) -> Self {
         let age = id.samplingClass.defaultMaximumAge
@@ -111,8 +144,13 @@ public struct MetricSnapshot: Codable, Equatable, Sendable {
     public var sensors: MetricReading<[SensorReading]> { if case .sensors(let value) = self[.sensors] { return value }; fatalError() }
 
     public func hottestCPU(at uptime: TimeInterval) -> Double? {
-        sensors.currentValue(at: uptime)?.filter { $0.location == .cpuZone && $0.useForDefaultCPU }
-            .compactMap { $0.measurement.currentValue(at: uptime) }.max()
+        hottestCPUSensor(at: uptime)?.measurement.currentValue(at: uptime)
+    }
+
+    public func hottestCPUSensor(at uptime: TimeInterval) -> SensorReading? {
+        sensors.currentValue(at: uptime)?.filter {
+            $0.location == .cpuZone && $0.useForDefaultCPU && $0.measurement.currentValue(at: uptime) != nil
+        }.max { ($0.measurement.currentValue(at: uptime) ?? -.infinity) < ($1.measurement.currentValue(at: uptime) ?? -.infinity) }
     }
 
     public func batteryTemperature(at uptime: TimeInterval) -> SensorReading? {

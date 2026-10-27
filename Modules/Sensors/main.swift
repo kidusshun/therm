@@ -11,9 +11,9 @@
 
 import Cocoa
 import Kit
+import ThermMonitoring
 
 public class Sensors: Module {
-    private var sensorsReader: SensorsReader?
     private let popupView: Popup
     private let settingsView: Settings
     private let portalView: Portal
@@ -38,47 +38,11 @@ public class Sensors: Module {
         )
         guard self.available else { return }
         
-        self.sensorsReader = SensorsReader { [weak self] value in
-            self?.usageCallback(value)
-        }
-        
-        self.settingsView.setList(self.sensorsReader?.list.sensors)
-        self.popupView.setup(self.sensorsReader?.list.sensors)
-        self.portalView.setup(self.sensorsReader?.list.sensors)
-        
-        self.settingsView.callback = { [weak self] in
-            self?.sensorsReader?.read()
-        }
-        self.settingsView.setInterval = { [weak self] value in
-            self?.sensorsReader?.setInterval(value)
-        }
-        self.settingsView.HIDcallback = { [weak self] in
-            DispatchQueue.global(qos: .background).async {
-                self?.sensorsReader?.HIDCallback()
-                DispatchQueue.main.async {
-                    self?.popupView.setup(self?.sensorsReader?.list.sensors)
-                    self?.portalView.setup(self?.sensorsReader?.list.sensors)
-                    self?.settingsView.setList(self?.sensorsReader?.list.sensors)
-                }
-            }
-        }
-        self.settingsView.unknownCallback = { [weak self] in
-            DispatchQueue.global(qos: .background).async {
-                self?.sensorsReader?.unknownCallback()
-                DispatchQueue.main.async {
-                    self?.popupView.setup(self?.sensorsReader?.list.sensors)
-                    self?.portalView.setup(self?.sensorsReader?.list.sensors)
-                    self?.settingsView.setList(self?.sensorsReader?.list.sensors)
-                }
-            }
-        }
-        self.selectedSensor = Store.shared.string(key: "\(ModuleType.sensors.stringValue)_sensor", defaultValue: self.selectedSensor)
+        self.settingsView.callback = { [weak self] in self?.refreshMonitoringPresentation() }
         self.settingsView.selectedHandler = { [weak self] value in
             self?.selectedSensor = value
-            self?.sensorsReader?.read()
+            self?.refreshMonitoringPresentation()
         }
-        
-        self.setReaders([self.sensorsReader])
     }
     
 
@@ -90,14 +54,13 @@ public class Sensors: Module {
         self.portalView.usageCallback(value.sensors)
         
         let activeWidgets = self.menuBar.widgets.filter{ $0.isActive }
-        self.sensorsReader?.sleepMode(state: activeWidgets.contains(where: {$0.item is Label}) && activeWidgets.count == 1)
         
         activeWidgets.forEach { (w: SWidget) in
             switch w.item {
             case let widget as Mini:
                 if let active = value.sensors.first(where: { $0.key == self.selectedSensor }), active.availability == .available {
                     var value: Double = active.localValue/100
-                    var unit: String = active.miniUnit
+                    var unit: String = active.type == .fan ? " RPM" : active.miniUnit
                     if let fan = active as? Fan, self.fanValueState == .percentage {
                         value = Double(fan.percentage)/100
                         unit = "%"
@@ -135,9 +98,41 @@ public class Sensors: Module {
                 }
                 widget.setValue(flatList)
             case let widget as IconWidget:
-                widget.setValue(value.sensors.contains(where: { $0 is Fan && !$0.isComputed && $0.availability == .available && $0.value > 0 }))
+                widget.setValue(value.sensors.contains(where: { $0.type == .fan && !$0.isComputed && $0.availability == .available && $0.value > 0 }))
             default: break
             }
         }
     }
+    private var sensorIDs: [String] = []
+    public override func consume(_ snapshot: MetricSnapshot) {
+        guard changed(snapshot[.sensors]) else { return }
+        let time = ProcessInfo.processInfo.systemUptime
+        guard let readings = snapshot.sensors.currentValue(at: time) else { setMonitoringAvailable(false); return }
+        var values: [Sensor_p] = readings.map { reading in
+            let available = SensorAvailability(rawValue: reading.measurement.status(at: time).rawValue) ?? .failed
+            let group: SensorGroup = reading.location == .cpuZone ? .CPU : reading.location == .gpuZone ? .GPU : .sensor
+            return Sensor(key: reading.id.replacingOccurrences(of: "AppleSMC:", with: ""), name: reading.label,
+                          value: reading.measurement.currentValue(at: time) ?? 0, availability: available, group: group,
+                          type: reading.unit == .rpm ? .fan : .temperature, platforms: Platform.all)
+        }
+        if readings.contains(where: { $0.location == .cpuZone && $0.useForDefaultCPU }) {
+            let hottest = snapshot.hottestCPU(at: time)
+            values.append(Sensor(key: "Hottest CPU", name: "Hottest CPU", value: hottest ?? 0,
+                                 availability: hottest == nil ? .failed : .available, group: .CPU, type: .temperature,
+                                 platforms: Platform.all, isComputed: true))
+        }
+        let ids = values.map(\.key)
+        if ids != sensorIDs {
+            sensorIDs = ids
+            self.settingsView.setList(values)
+            self.popupView.setup(values)
+            self.portalView.setup(values)
+        }
+        let list = Sensors_List()
+        list.update { _ in values }
+        self.usageCallback(list)
+        setMonitoringAvailable(true)
+    }
+
+
 }

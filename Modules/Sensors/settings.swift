@@ -43,41 +43,13 @@ internal class Settings: NSStackView, Settings_v {
         self.unknownSensorsState = Store.shared.bool(key: "\(self.title)_unknown", defaultValue: self.unknownSensorsState)
         self.fanValueState = FanValue(rawValue: Store.shared.string(key: "\(self.title)_fanValue", defaultValue: self.fanValueState.rawValue)) ?? .percentage
         self.selectedSensor = Store.shared.string(key: "\(self.title)_sensor", defaultValue: self.selectedSensor)
+
         
-        self.addArrangedSubview(PreferencesSection([
-            PreferencesRow(localizedString("Update interval"), component: selectView(
-                action: #selector(self.changeUpdateInterval),
-                items: ReaderUpdateIntervals,
-                selected: "\(self.updateIntervalValue)"
-            ))
-        ]))
-        
-        self.addArrangedSubview(PreferencesSection([
-            PreferencesRow(localizedString("Fan value"), component: selectView(
-                action: #selector(self.toggleFanValue),
-                items: FanValues,
-                selected: self.fanValueState.rawValue
-            ))
-        ]))
-        
-        var sensorsRows: [PreferencesRow] = [
-            PreferencesRow(localizedString("Show unknown sensors"), component: switchView(
-                action: #selector(self.toggleuUnknownSensors),
-                state: self.unknownSensorsState
-            ))
-        ]
-        if isARM {
-            sensorsRows.append(PreferencesRow(localizedString("HID sensors"), component: switchView(
-                action: #selector(self.toggleHID),
-                state: self.hidState
-            )))
-        }
-        sensorsRows.append(PreferencesRow(localizedString("Sensor to show"), id: "active_sensor", component: selectView(
-            action: #selector(self.handleSelection),
-            items: [],
-            selected: self.selectedSensor)
-        ))
-        let sensorsPrefs = PreferencesSection(sensorsRows)
+
+        let sensorsPrefs = PreferencesSection([
+            PreferencesRow(localizedString("Sensor to show"), id: "active_sensor", component: selectView(
+                action: #selector(self.handleSelection), items: [], selected: self.selectedSensor))
+        ])
         self.sensorsPrefs = sensorsPrefs
         self.addArrangedSubview(sensorsPrefs)
     }

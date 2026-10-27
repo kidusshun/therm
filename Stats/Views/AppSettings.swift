@@ -20,6 +20,8 @@ class ApplicationSettings: NSStackView {
         self.addArrangedSubview(PreferencesSection([
             PreferencesRow("Temperature", component: selectView(action: #selector(temperature), items: TemperatureUnits,
                 selected: Store.shared.string(key: "temperature_units", defaultValue: "system"))),
+            PreferencesRow("Battery-saver sampling", component: switchView(action: #selector(sampling),
+                state: Store.shared.string(key: "Therm_samplingProfile", defaultValue: "normal") == "batterySaver")),
             PreferencesRow("Show Dock icon", component: switchView(action: #selector(dock),
                 state: Store.shared.bool(key: "dockIcon", defaultValue: false))),
             PreferencesRow("Combine menu bar items", component: switchView(action: #selector(combine),
@@ -31,6 +33,10 @@ class ApplicationSettings: NSStackView {
             "Based on Stats by Serhiy Mytrovtsiy, under the MIT license. Third-party license notices are included in Therm.app/Contents/Resources/Licenses."))
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    @objc private func sampling(_ sender: NSButton) {
+        Store.shared.set(key: "Therm_samplingProfile", value: sender.state == .on ? "batterySaver" : "normal")
+        NotificationCenter.default.post(name: Notification.Name("ThermSamplingPreferencesChanged"), object: nil)
+    }
     @objc private func temperature(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         Store.shared.set(key: "temperature_units", value: key)

@@ -8,6 +8,7 @@
 
 import Cocoa
 import Kit
+import ThermMonitoring
 
 public struct CPU_Load: Codable {
     public var totalUsage: Double = 0
@@ -50,12 +51,6 @@ public class CPU: Module {
     private let portalView: Portal
     private let previewView: Preview
     
-    private var loadReader: LoadReader? = nil
-    private var processReader: ProcessReader? = nil
-    private var temperatureReader: TemperatureReader? = nil
-    private var frequencyReader: FrequencyReader? = nil
-    private var limitReader: LimitReader? = nil
-    private var averageLoadReader: AverageLoadReader? = nil
     
     private var usagePerCoreState: Bool {
         Store.shared.bool(key: "\(self.config.name)_usagePerCore", defaultValue: false)
@@ -125,58 +120,12 @@ public class CPU: Module {
         )
         guard self.available else { return }
         
-        self.loadReader = LoadReader(.CPU) { [weak self] value in
-            self?.loadCallback(value)
-        }
-        self.processReader = ProcessReader(.CPU) { [weak self] value in
-            self?.popupView.processCallback(value)
-            self?.previewView.processCallback(value)
-        }
-        self.averageLoadReader = AverageLoadReader(.CPU, popup: true) { [weak self] value in
-            self?.popupView.averageCallback(value)
-            self?.previewView.averageCallback(value)
-        }
-        self.temperatureReader = TemperatureReader(.CPU, popup: true) { [weak self] value in
-            self?.popupView.temperatureCallback(value)
-        }
-        
-        #if arch(x86_64)
-        self.limitReader = LimitReader(.CPU, popup: true) { [weak self] value in
-            self?.popupView.limitCallback(value)
-        }
-        #else
-        self.frequencyReader = FrequencyReader(.CPU) { [weak self] value in
-            self?.popupView.frequencyCallback(value)
-            self?.previewView.frequencyCallback(value)
-        }
-        #endif
-        
-        self.settingsView.callback = { [weak self] in
-            self?.loadReader?.read()
-        }
+        self.settingsView.callback = { [weak self] in self?.refreshMonitoringPresentation() }
         self.settingsView.callbackWhenUpdateNumberOfProcesses = { [weak self] in
-            guard let self else { return }
-            self.popupView.numberOfProcessesUpdated()
-            self.previewView.numberOfProcessesUpdated()
-            DispatchQueue.global(qos: .background).async { [weak self] in
-                self?.processReader?.read()
-            }
+            self?.popupView.numberOfProcessesUpdated()
+            self?.previewView.numberOfProcessesUpdated()
+            self?.refreshMonitoringPresentation()
         }
-        self.settingsView.setInterval = { [weak self] value in
-            self?.loadReader?.setInterval(value)
-        }
-        self.settingsView.setTopInterval = { [weak self] value in
-            self?.processReader?.setInterval(value)
-        }
-        
-        self.setReaders([
-            self.loadReader,
-            self.processReader,
-            self.temperatureReader,
-            self.frequencyReader,
-            self.limitReader,
-            self.averageLoadReader
-        ])
     }
     
     private func loadCallback(_ raw: CPU_Load?) {
@@ -248,4 +197,51 @@ public class CPU: Module {
         
 
     }
+    public override func consume(_ snapshot: MetricSnapshot) {
+        let time = ProcessInfo.processInfo.systemUptime
+        if changed(snapshot[.cpu]) {
+            let value = snapshot.cpu.currentValue(at: time)
+            setMonitoringAvailable(value != nil)
+            if let value {
+                var load = CPU_Load()
+                load.totalUsage = value.overallPercent / 100
+                load.usagePerCore = value.perCorePercent.map { $0 / 100 }
+                load.systemLoad = value.systemPercent / 100
+                load.userLoad = value.userPercent / 100
+                load.idleLoad = value.idlePercent / 100
+                let cores = SystemKit.shared.device.info.cpu?.cores ?? []
+                func clusterUsage(_ type: coreType) -> Double? {
+                    let values = cores.filter { $0.type == type }.compactMap { core -> Double? in
+                        let index = Int(core.id)
+                        return value.perCorePercent.indices.contains(index) ? value.perCorePercent[index] / 100 : nil
+                    }
+                    return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+                }
+                load.usageECores = clusterUsage(.efficiency)
+                load.usagePCores = clusterUsage(.performance)
+                load.usageSCores = clusterUsage(.super)
+                self.loadCallback(load)
+                if value.loadAverages.count == 3 {
+                    let averages = CPU_AverageLoad(load1: value.loadAverages[0], load5: value.loadAverages[1], load15: value.loadAverages[2])
+                    self.popupView.averageCallback(averages)
+                    self.previewView.averageCallback(averages)
+                }
+            }
+        }
+        if changed(snapshot[.processes]) {
+            let list = snapshot.processes.currentValue(at: time)?.entries.map {
+                TopProcess(pid: Int($0.id.pid), name: $0.name, usage: $0.cpuPercent)
+            } ?? []
+            self.popupView.processCallback(list)
+            self.previewView.processCallback(list)
+        }
+        if changed(snapshot[.sensors]) {
+            let sensor = snapshot.hottestCPUSensor(at: time)
+            self.popupView.temperatureCallback(sensor?.measurement.currentValue(at: time),
+                                               acquiredAt: sensor?.measurement.sampledAt.uptime ?? snapshot.sensors.sampledAt.uptime,
+                                               maximumAge: sensor?.measurement.maximumAge ?? snapshot.sensors.maximumAge)
+        }
+    }
+
+
 }

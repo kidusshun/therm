@@ -247,7 +247,9 @@ private class Popup: NSStackView, Popup_p {
     }
     
     fileprivate func settings() -> NSView? { return nil }
-    fileprivate func appear() {}
+    fileprivate func appear() {
+        modules.filter { $0.enabled }.forEach { $0.refreshMonitoringPresentation() }
+    }
     fileprivate func disappear() {}
     fileprivate func setKeyboardShortcut(_ binding: [UInt16]) {
         self.keyboardShortcut = binding

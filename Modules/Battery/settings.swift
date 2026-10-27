@@ -63,7 +63,7 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
     
     private let title: String
     
-    private var numberOfProcesses: Int = 8
+    private var numberOfProcesses: Int = 5
     private var timeFormat: String = "short"
     private var textValue: String = "$battery.power"
     
@@ -71,7 +71,7 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
     
     public init(_ module: ModuleType) {
         self.title = module.stringValue
-        self.numberOfProcesses = Store.shared.int(key: "\(self.title)_processes", defaultValue: self.numberOfProcesses)
+        self.numberOfProcesses = min(5, max(0, Store.shared.int(key: "\(self.title)_processes", defaultValue: self.numberOfProcesses)))
         self.timeFormat = Store.shared.string(key: "\(self.title)_timeFormat", defaultValue: self.timeFormat)
         self.textValue = Store.shared.string(key: "\(self.title)_textWidgetValue", defaultValue: self.textValue)
         
@@ -90,7 +90,7 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
         self.addArrangedSubview(PreferencesSection([
             PreferencesRow(localizedString("Number of top processes"), component: selectView(
                 action: #selector(self.changeNumberOfProcesses),
-                items: NumbersOfProcesses.map{ KeyValue_t(key: "\($0)", value: "\($0)") },
+                items: NumbersOfProcesses.filter { $0 <= 5 }.map{ KeyValue_t(key: "\($0)", value: "\($0)") },
                 selected: "\(self.numberOfProcesses)"
             ))
         ]))

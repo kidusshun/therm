@@ -841,7 +841,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A74000000000000000000003 /* ThermMonitoring in Frameworks */,
 				9AF9EE0924648751005D2270 /* Disk.framework in Frameworks */,
 				9AE29ADC249A50350071B02D /* Sensors.framework in Frameworks */,
 				9ABFF8FD248BEBCB00C9041A /* Battery.framework in Frameworks */,
@@ -857,6 +856,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A74000000000000000000003 /* ThermMonitoring in Frameworks */,
 				5C4E8BC42B6EF65E00F148B6 /* libleveldb.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1629,7 +1629,6 @@
 			);
 			name = Stats;
 			packageProductDependencies = (
-				A74000000000000000000002 /* ThermMonitoring */,
 			);
 			productName = Stats;
 			productReference = 9A1410F5229E721100D29793 /* Therm.app */;
@@ -1650,6 +1649,7 @@
 			);
 			name = Kit;
 			packageProductDependencies = (
+				A74000000000000000000002 /* ThermMonitoring */,
 			);
 			productName = Kit;
 			productReference = 9A2846F72666A9CC00EC1F6D /* Kit.framework */;

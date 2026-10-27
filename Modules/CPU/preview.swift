@@ -72,7 +72,7 @@ internal class Preview: PreviewWrapper {
     private var processesSection: PreferencesSection? = nil
     
     private var numberOfProcesses: Int {
-        Store.shared.int(key: "\(self.module.stringValue)_processes", defaultValue: 8)
+        min(5, max(0, Store.shared.int(key: "\(self.module.stringValue)_processes", defaultValue: 5)))
     }
     
     public init(_ module: ModuleType) {

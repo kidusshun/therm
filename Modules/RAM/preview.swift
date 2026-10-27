@@ -253,19 +253,7 @@ internal class Preview: PreviewWrapper {
     }
     
     private func topProcesses() -> NSView {
-        let view = ProcessesView(
-            values: [(localizedString("Usage"), nil)],
-            n: self.numberOfProcesses,
-            showPID: true,
-            showChart: true
-        )
-        self.processes = view
-        
-        let section = PreferencesSection(title: localizedString("Top processes"), [view])
-        section.isHidden = self.numberOfProcesses == 0
-        self.processesSection = section
-        
-        return section
+        NSTextField(wrappingLabelWithString: "Per-process memory is unavailable in this view.")
     }
     
     public func numberOfProcessesUpdated() {

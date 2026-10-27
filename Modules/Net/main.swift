@@ -11,6 +11,7 @@
 
 import Cocoa
 import Kit
+import ThermMonitoring
 import SystemConfiguration
 
 public enum Network_t: String, Codable {
@@ -138,25 +139,39 @@ public class Network: Module {
     private let popupView = Popup()
     private let settingsView = Settings(.network)
     private let portalView = Portal(.network, height: 90)
-    private var usageReader: UsageReader?
 
     public init() {
         super.init(moduleType: .network, popup: self.popupView, settings: self.settingsView, portal: self.portalView)
         guard self.available else { return }
-        self.usageReader = UsageReader(.network) { [weak self] value in
-            guard let self, let value, self.enabled else { return }
-            self.popupView.usageCallback(value)
-            self.portalView.usageCallback(value)
-            self.menuBar.widgets.filter { $0.isActive }.forEach { widget in
-                switch widget.item {
-                case let speed as SpeedWidget:
-                    speed.setValue(input: value.bandwidth.download, output: value.bandwidth.upload)
-                case let chart as NetworkChart:
-                    chart.setValue(upload: Double(value.bandwidth.upload), download: Double(value.bandwidth.download))
-                default: break
-                }
+
+    }
+    private func usageCallback(_ value: Network_Usage) {
+        self.popupView.usageCallback(value)
+        self.portalView.usageCallback(value)
+        self.menuBar.widgets.filter { $0.isActive }.forEach { widget in
+            switch widget.item {
+            case let speed as SpeedWidget:
+                speed.setValue(input: value.bandwidth.download, output: value.bandwidth.upload)
+            case let chart as NetworkChart:
+                chart.setValue(upload: Double(value.bandwidth.upload), download: Double(value.bandwidth.download))
+            default: break
             }
         }
-        self.setReaders([self.usageReader])
     }
+
+    public override func consume(_ snapshot: MetricSnapshot) {
+        guard changed(snapshot[.network]) else { return }
+        guard let rates = snapshot.network.currentValue(at: ProcessInfo.processInfo.systemUptime)?.combinedRates else {
+            setMonitoringAvailable(false); return
+        }
+        setMonitoringAvailable(true)
+        var usage = Network_Usage()
+        usage.bandwidth.download = Int64(min(Double(Int64.max - 1024), rates.readBytesPerSecond))
+        usage.bandwidth.upload = Int64(min(Double(Int64.max - 1024), rates.writeBytesPerSecond))
+        usage.interface = Network_interface(status: true, displayName: "Combined", BSDName: "Active interfaces (excluding loopback)")
+        usage.status = true
+        self.usageCallback(usage)
+    }
+
+
 }

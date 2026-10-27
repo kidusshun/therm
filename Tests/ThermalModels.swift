@@ -18,13 +18,17 @@ fan.availability = .failed
 expect(fan.formattedValue == "—" && fan.formattedPopupValue == "—", "failed fan does not show an old speed")
 
 let popup = TemperatureHarness()
-popup.temperatureCache.value = (42, ProcessInfo.processInfo.systemUptime - 6)
+popup.temperatureCache.value = (42, ProcessInfo.processInfo.systemUptime - 6, 5)
 popup.temperatureCache.replay(render: popup.renderTemperature)
 expect(popup.temperatureCircle?.text == "—" && popup.temperatureCache.value == nil, "reopening the CPU popup discards an expired temperature")
-popup.renderTemperature((42, ProcessInfo.processInfo.systemUptime))
+popup.renderTemperature((42, ProcessInfo.processInfo.systemUptime, 5))
 expect(popup.temperatureCircle?.value == 0.42, "fresh CPU temperature still renders")
-popup.renderTemperature((nil, ProcessInfo.processInfo.systemUptime))
+popup.renderTemperature((nil, ProcessInfo.processInfo.systemUptime, 5))
 expect(popup.temperatureCircle?.text == "—", "failed CPU temperature clears its display")
+popup.renderTemperature((42, ProcessInfo.processInfo.systemUptime - 6, 15))
+expect(popup.temperatureCircle?.value == 0.42, "saver sampling retains a current temperature using its acquisition age")
+popup.renderTemperature((42, ProcessInfo.processInfo.systemUptime - 16, 15))
+expect(popup.temperatureCircle?.text == "—", "saver temperature expires without being restamped on replay")
 
 sensor.average = true
 let aggregates = CalculatedSensorsHarness().initCalculatedSensors([sensor])
@@ -39,3 +43,6 @@ expect(!fanIconSpins(fans), "a failed fan's previous RPM does not spin the icon"
 fan.availability = .available
 fans.update { _ in [fan] }
 expect(fanIconSpins(fans), "an available running fan spins the icon")
+let rpmOnly = Sensor(key: "F0Ac", name: "Fan 1", value: 2500, group: .sensor, type: .fan, platforms: [])
+fans.update { _ in [rpmOnly] }
+expect(fanIconSpins(fans), "an RPM-only native fan spins the icon without an invented maximum speed")

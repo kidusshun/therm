@@ -47,7 +47,7 @@ internal class Popup: PopupWrapper {
     private let usageCache = PopupCache<Battery_Usage>()
     
     private var numberOfProcesses: Int {
-        Store.shared.int(key: "\(self.title)_processes", defaultValue: 8)
+        min(5, max(0, Store.shared.int(key: "\(self.title)_processes", defaultValue: 5)))
     }
     private var processesHeight: CGFloat {
         (Constants.Popup.processHeight*CGFloat(self.numberOfProcesses)) + (self.numberOfProcesses == 0 ? 0 : Constants.Popup.separatorHeight + 22)
@@ -371,13 +371,24 @@ internal class Popup: PopupWrapper {
         } else {
             self.temperatureField?.stringValue = localizedString("Unavailable")
         }
+        if value.unavailableFields.contains("capacity") {
+            self.levelField?.toolTip = nil
+            self.maxCapacityField?.stringValue = "—"
+            self.designedCapacityField?.stringValue = "—"
+        }
+        for (key, field) in [("power", self.powerField), ("current", self.currentField), ("voltage", self.voltageField),
+                             ("health", self.healthField), ("cycles", self.cyclesField)] where value.unavailableFields.contains(key) {
+            field?.stringValue = "—"
+        }
+        self.barView.isHidden = value.unavailableFields.contains("health")
+        if value.unavailableFields.contains("adapter") {
+            [self.adapterPowerField, self.adapterCurrentField, self.adapterVoltageField].forEach { $0?.stringValue = "—"; $0?.toolTip = nil }
+        }
+
     }
     
     public func processCallback(_ list: [TopProcess]) {
         DispatchQueue.main.async(execute: {
-            if !(self.window?.isVisible ?? false) && self.processesInitialized {
-                return
-            }
             let list = list.map { $0 }
             if list.count != self.processes?.count { self.processes?.clear() }
             

@@ -10,6 +10,7 @@ public actor SMCThermalProvider: MetricProvider {
     private let supportsM4Pro: Bool
 
     public init(supportsM4Pro: Bool = SMCThermalProvider.hostSupportsM4Pro) { self.supportsM4Pro = supportsM4Pro }
+    public func resetBaseline() { reader = nil }
 
     public static var hostSupportsM4Pro: Bool {
         var size = 0

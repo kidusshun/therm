@@ -15,6 +15,7 @@ extension AppDelegate {
     }
 
     @objc internal func listenForAppPause() {
+        self.synchronizeMonitoring()
         for m in modules {
             if self.pauseState && m.enabled {
                 m.disable()

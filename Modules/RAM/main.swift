@@ -11,6 +11,7 @@
 
 import Cocoa
 import Kit
+import ThermMonitoring
 
 
 
@@ -32,6 +33,7 @@ public struct RAM_Usage: Codable {
     
     var swapins: Int64
     var swapouts: Int64
+    var unavailableFields: Set<String> = []
     
     public var usage: Double {
         get { Double((self.total - self.free) / self.total) }
@@ -57,8 +59,6 @@ public class RAM: Module {
     private let portalView: Portal
     private let previewView: Preview
     
-    private var usageReader: UsageReader? = nil
-    private var processReader: ProcessReader? = nil
     
     private var splitValueState: Bool {
         return Store.shared.bool(key: "\(self.config.name)_splitValue", defaultValue: false)
@@ -109,36 +109,12 @@ public class RAM: Module {
         )
         guard self.available else { return }
         
-        self.settingsView.callback = { [weak self] in
-            self?.usageReader?.read()
-        }
-        self.settingsView.setInterval = { [weak self] value in
-            self?.processReader?.read()
-            self?.usageReader?.setInterval(value)
-        }
-        self.settingsView.setTopInterval = { [weak self] value in
-            self?.processReader?.setInterval(value)
-        }
-        
-        self.usageReader = UsageReader(.RAM) { [weak self] value in
-            self?.loadCallback(value)
-        }
-        self.processReader = ProcessReader(.RAM) { [weak self] value in
-            if let list = value {
-                self?.popupView.processCallback(list)
-                self?.previewView.processCallback(list)
-            }
-        }
-        
+        self.settingsView.callback = { [weak self] in self?.refreshMonitoringPresentation() }
         self.settingsView.callbackWhenUpdateNumberOfProcesses = { [weak self] in
             self?.popupView.numberOfProcessesUpdated()
             self?.previewView.numberOfProcessesUpdated()
-            DispatchQueue.global(qos: .background).async {
-                self?.processReader?.read()
-            }
+            self?.refreshMonitoringPresentation()
         }
-        
-        self.setReaders([self.usageReader, self.processReader])
     }
     
     private func loadCallback(_ raw: RAM_Usage?) {
@@ -192,6 +168,10 @@ public class RAM: Module {
                 pairs.forEach { pair in
                     var replacement: String? = nil
                     
+                    if pair.key == "$mem", value.unavailableFields.contains(pair.value) {
+                        text = text.replacingOccurrences(of: "\(pair.key).\(pair.value)", with: "—")
+                        return
+                    }
                     switch pair.key {
                     case "$mem":
                         switch pair.value {
@@ -237,4 +217,23 @@ public class RAM: Module {
         
 
     }
+    public override func consume(_ snapshot: MetricSnapshot) {
+        guard changed(snapshot[.memory]) else { return }
+        let time = ProcessInfo.processInfo.systemUptime
+        guard let value = snapshot.memory.currentValue(at: time), let swap = value.swap, let pressure = value.pressure else {
+            setMonitoringAvailable(false); return
+        }
+        setMonitoringAvailable(true)
+        let level = pressure == .normal ? 1 : pressure == .warning ? 2 : 4
+        let nativePressure: RAMPressure = pressure == .normal ? .normal : pressure == .warning ? .warning : .critical
+        var usage = RAM_Usage(total: Double(value.totalBytes), used: Double(value.usedBytes), free: Double(value.totalBytes - value.usedBytes),
+                              active: Double(value.activeBytes), inactive: Double(value.inactiveBytes), wired: Double(value.wiredBytes),
+                              compressed: Double(value.compressedBytes), app: Double(value.appBytes), cache: Double(value.cachedBytes),
+                              swap: Swap(total: Double(swap.totalBytes), used: Double(swap.usedBytes), free: Double(swap.totalBytes - swap.usedBytes)),
+                              pressure: Pressure(level: level, value: nativePressure), swapins: 0, swapouts: 0)
+        usage.unavailableFields = ["swapins", "swapouts"]
+        self.loadCallback(usage)
+    }
+
+
 }

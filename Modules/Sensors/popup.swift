@@ -43,13 +43,7 @@ internal class Popup: PopupWrapper {
             ))
         ]))
         
-        self.settingsView.addArrangedSubview(PreferencesSection([
-            PreferencesRow(localizedString("Fan value"), component: selectView(
-                action: #selector(self.toggleFanValue),
-                items: FanValues,
-                selected: self.fanValueState.rawValue
-            ))
-        ]))
+
     }
 
     required init?(coder: NSCoder) {

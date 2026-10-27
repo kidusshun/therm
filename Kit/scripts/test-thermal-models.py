@@ -35,7 +35,7 @@ final class InertCircle: NSView {
     func display() {}
 }
 final class TemperatureHarness {
-    let temperatureCache = PopupCache<(value: Double?, uptime: TimeInterval)>()
+    let temperatureCache = PopupCache<(value: Double?, uptime: TimeInterval, maximumAge: TimeInterval)>()
     var temperatureCircle: InertCircle? = InertCircle()
 """ + method("Modules/CPU/popup.swift", "private func renderTemperature(") + "\n}\n" +
         "final class CalculatedSensorsHarness { let HIDState = false\n" +

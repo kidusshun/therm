@@ -1,7 +1,7 @@
 # Therm implementation plan for the Stats fork
 
 Created: 2026-10-26  
-Status: Phase 3 code approved after two scoped Sol rounds. Phase 4 approved in one scoped Sol round. Phase 5 implementation starting; Phase 6 follows. Charging capture passed; hardware acceptance remains partial (deliberate idle/independent comparison pending). See [hardware validation](docs/HARDWARE_VALIDATION_M4_PRO.md).
+Status: Phases 3–6 are implemented and code-reviewed: Phases 3, 5 and 6 approved after two scoped Sol rounds each; Phase 4 approved in one round. Physical and native visual acceptance remains partial: deliberate idle, independent processor-location comparison, actual OS sleep/wake and native UI checks are pending. Charging capture passed. See [hardware validation](docs/HARDWARE_VALIDATION_M4_PRO.md) and [sampling validation](docs/SAMPLING_COORDINATOR.md).
 Specification: [Therm PRD](docs/THERM_PRD.md), copied from the agreed Therm specification on this date.  
 Fork: https://github.com/kidusshun/therm  
 Upstream baseline: `exelban/stats` at `5cf09a8cb0561ff24c28be4e5374d579d0601818` (`v3.0.23`).
@@ -113,11 +113,13 @@ Implementation and actual-host observations: [native provider validation](docs/N
 
 **Start in:** the independent monitoring layer, `Kit/plugins/Repeater.swift`, reader lifecycle logic, and sleep/wake hooks.
 
-- [ ] Sample fast metrics every two seconds with the popover closed and every second while it is open; update processes every five seconds and capacity/battery-health fields every 30 seconds.
-- [ ] Add the battery-saver profile: five-second fast sampling and ten-second process sampling.
-- [ ] Prevent overlapping reads and unbounded work queues; isolate slow/failing providers. Cancel old schedules before applying settings changes.
-- [ ] Use monotonic elapsed time for rates, utilization, and alert durations, and wall time for persisted history.
-- [ ] Establish baselines on first reads and after wake, counter decreases, reconnection, or interface replacement. Pause polling during sleep; never report invented spikes during recovery.
+- [x] Sample fast metrics every two seconds with the popover closed and every second while it is open; update processes every five seconds and capacity/battery-health fields every 30 seconds.
+- [x] Add the battery-saver profile: five-second fast sampling and ten-second process sampling.
+- [x] Prevent overlapping reads and unbounded work queues; isolate slow/failing providers. Cancel old schedules before applying settings changes.
+- [x] Use monotonic elapsed time for rates, utilization, and alert durations, and wall time for persisted history.
+- [x] Establish baselines on first reads and after wake, counter decreases, reconnection, or interface replacement. Pause polling during sleep; never report invented spikes during recovery.
+
+Implementation: [single coordinator, lifecycle and retained-consumer migration](docs/SAMPLING_COORDINATOR.md). Production module constructors no longer instantiate legacy readers. Thirty-two package tests, the app build, artifact checks, fourteen thermal regressions, six presentation regressions and bounded native probes pass. Scoped review approved in two Sol rounds after fixing separate-widget unavailable masks and combined-popover snapshot replay; the interface-selector nit is deferred to settings work. Duration/history/alert consumers remain later steps, with their monotonic/wall-time inputs provided here. Actual OS sleep/wake and native visual acceptance remain unverified separately.
 
 **Complete when:** changing UI visibility or sampling preferences creates no duplicate timers, and sleep/wake or interface changes produce correct gaps and new baselines.
 
@@ -221,4 +223,4 @@ Implementation and actual-host observations: [native provider validation](docs/N
 
 Land each numbered step as a focused change or small series, with its acceptance evidence. Steps 1–3 establish identity, scope, and hardware feasibility; Steps 4–6 establish the data layer; Steps 7–8 deliver the redesigned daily interface; Steps 9–13 complete product features; Step 14 gates the personal release. Mock-data UI design can proceed earlier as noted, but genuine processor temperature access remains a release prerequisite.
 
-Step 1 is complete; the next implementation task is the startup-path containment in Step 2. Avoid broad file renames, optional GPU/power features, and styling the old popups before these boundaries are in place. When updating from upstream later, merge deliberately, retain measurement fixes, and recheck that removed network/helper/control paths have not returned.
+Steps 1–6 are implemented and code-reviewed, with the physical/visual gates above still open. The next planned product work is Step 7's mock-data interface design. Avoid broad file renames and optional GPU/power work. When updating from upstream later, merge deliberately, retain measurement fixes, and recheck that removed network/helper/control paths have not returned.

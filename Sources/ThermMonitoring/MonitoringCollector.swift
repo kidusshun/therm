@@ -21,13 +21,31 @@ public extension MetricProvider {
 public actor SnapshotStore {
     private var snapshot: MetricSnapshot
     private var subscribers: [UUID: AsyncStream<MetricSnapshot>.Continuation] = [:]
+    private var epoch: UInt = 0
 
     public init(at time: SampleTime = .now) { snapshot = MetricSnapshot(at: time) }
 
     public func current(at uptime: TimeInterval) -> MetricSnapshot { snapshot.invalidatingExpired(at: uptime) }
 
-    public func merge(_ update: MetricUpdate, at time: SampleTime) {
+    public func merge(_ update: MetricUpdate, at time: SampleTime, epoch expectedEpoch: UInt? = nil) {
+        guard expectedEpoch == nil || expectedEpoch == epoch else { return }
         snapshot = snapshot.applying(update, at: time).invalidatingExpired(at: time.uptime)
+        for subscriber in subscribers.values { subscriber.yield(snapshot) }
+    }
+
+    public func expire(at time: SampleTime) {
+        let effective = snapshot.invalidatingExpired(at: time.uptime)
+        guard effective.updates != snapshot.updates else { return }
+        snapshot = MetricSnapshot(at: time, updates: effective.updates)
+        for subscriber in subscribers.values { subscriber.yield(snapshot) }
+    }
+
+    func advanceEpoch(_ value: UInt, at time: SampleTime) {
+        guard value >= epoch else { return }
+        epoch = value
+        snapshot = MetricSnapshot(at: time, updates: snapshot.updates.map {
+            .unavailable($0.id, status: .missing, at: time, source: $0.source)
+        })
         for subscriber in subscribers.values { subscriber.yield(snapshot) }
     }
 
@@ -43,41 +61,156 @@ public actor SnapshotStore {
     private func removeSubscriber(_ id: UUID) { subscribers.removeValue(forKey: id) }
 }
 
-/// One explicitly requested collection pass. Phase 6 adds the single recurring schedule here.
+/// One schedule, with at most one read/reset task per provider. Slow reads never hold the schedule.
 public actor MonitoringCollector {
     private let providers: [MetricID: any MetricProvider]
     private let store: SnapshotStore
     private let now: @Sendable () -> SampleTime
-    private var inFlight: Set<MetricID> = []
+    private struct Flight {
+        let token: UUID
+        let task: Task<Void, Never>
+    }
+    private var inFlight: [MetricID: Flight] = [:]
+    private var needsReset: Set<MetricID>
+    private var lastStarted: [MetricID: (uptime: TimeInterval, interval: TimeInterval, maximumAge: TimeInterval)] = [:]
+    private var configuration = SamplingConfiguration()
+    private var running = false
+    private var suspended = false
+    private var epoch: UInt = 0
+    private var scheduleVersion: UInt = 0
+    private var heartbeat: Task<Void, Never>?
+    var pendingReadCount: Int { inFlight.count }
 
     public init(providers: [any MetricProvider], store: SnapshotStore, now: @escaping @Sendable () -> SampleTime = { .now }) {
         self.providers = Dictionary(providers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         self.store = store
         self.now = now
+        self.needsReset = Set(providers.map(\.id))
+    }
+
+    deinit { heartbeat?.cancel(); inFlight.values.forEach { $0.task.cancel() } }
+
+    public func start(configuration: SamplingConfiguration = .init()) async {
+        if running { await configure(configuration); return }
+        running = true
+        epoch &+= 1
+        let generation = epoch
+        needsReset.formUnion(providers.keys)
+        self.configuration = configuration
+        await store.advanceEpoch(generation, at: now())
+        guard generation == epoch else { return }
+        await replaceSchedule()
+    }
+
+    public func configure(_ value: SamplingConfiguration) async {
+        guard configuration != value else { return }
+        // Cancel before applying the new intervals. Already running reads retain their slots/baselines.
+        heartbeat?.cancel()
+        configuration = value
+        await replaceSchedule()
+    }
+
+    public func setSuspended(_ value: Bool) async {
+        guard suspended != value else { return }
+        suspended = value
+        epoch &+= 1
+        heartbeat?.cancel()
+        inFlight.values.forEach { $0.task.cancel() }
+        needsReset.formUnion(providers.keys)
+        lastStarted = [:]
+        let generation = epoch
+        await store.advanceEpoch(generation, at: now())
+        guard generation == epoch else { return }
+        await replaceSchedule()
+    }
+
+    public func stop() async {
+        running = false
+        epoch &+= 1
+        heartbeat?.cancel()
+        inFlight.values.forEach { $0.task.cancel() }
+        needsReset.formUnion(providers.keys)
+        lastStarted = [:]
+        let generation = epoch
+        await store.advanceEpoch(generation, at: now())
+        guard generation == epoch else { return }
+        await replaceSchedule()
+    }
+
+    private func replaceSchedule() async {
+        scheduleVersion &+= 1
+        let version = scheduleVersion
+        let old = heartbeat
+        old?.cancel()
+        heartbeat = nil
+        await old?.value
+        guard version == scheduleVersion, running, !suspended else { return }
+        heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                guard await self?.scheduledTick(version) == true else { return }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+        }
+    }
+
+    private func scheduledTick(_ version: UInt) async -> Bool {
+        guard version == scheduleVersion, running, !suspended else { return false }
+        await collectDue()
+        return version == scheduleVersion && running && !suspended
+    }
+
+    // Also exercised with a controllable monotonic clock by package tests.
+    func collectDue() async {
+        guard running, !suspended else { return }
+        let time = now()
+        for id in providers.keys {
+            if let last = lastStarted[id] {
+                let interval = configuration.interval(for: id)
+                // Take the first slower-profile sample on the previous cadence if waiting would
+                // expire the old acquisition. Avoid back-to-back reads and never renew old data.
+                let next = interval > last.maximumAge ? min(interval, last.interval) : interval
+                if time.uptime - last.uptime < next { continue }
+            }
+            _ = launch(id, at: time)
+        }
+        await store.expire(at: time)
     }
 
     public func collectOnce(_ ids: Set<MetricID>? = nil) async {
+        guard !suspended else { return }
         let time = now()
-        let selected = providers.filter { (ids?.contains($0.key) ?? true) && !inFlight.contains($0.key) }
-        inFlight.formUnion(selected.keys)
-        await withTaskGroup(of: MetricUpdate.self) { group in
-            for (id, provider) in selected {
-                group.addTask {
-                    do {
-                        let update = try await provider.read(at: time)
-                        return update.id == id ? update : .unavailable(id, status: .failed, at: time, source: provider.source)
-                    } catch let failure as ProviderFailure {
-                        return .unavailable(id, status: failure.availability, at: time, source: provider.source)
-                    } catch {
-                        return .unavailable(id, status: .failed, at: time, source: provider.source)
-                    }
-                }
+        let tasks = providers.keys.filter { ids?.contains($0) ?? true }.compactMap { launch($0, at: time) }
+        for task in tasks { await task.value }
+    }
+
+    private func launch(_ id: MetricID, at time: SampleTime) -> Task<Void, Never>? {
+        guard inFlight[id] == nil, let provider = providers[id] else { return nil }
+        let token = UUID(), generation = epoch
+        let reset = needsReset.remove(id) != nil
+        let maximumAge = configuration.maximumAge(for: id)
+        lastStarted[id] = (time.uptime, configuration.interval(for: id), maximumAge)
+        let task = Task { [weak self] in
+            let update: MetricUpdate
+            do {
+                if reset { await provider.resetBaseline() }
+                try Task.checkCancellation()
+                let result = try await provider.read(at: time)
+                update = result.id == id ? result : .unavailable(id, status: .failed, at: time, source: provider.source)
+            } catch let failure as ProviderFailure {
+                update = .unavailable(id, status: failure.availability, at: time, source: provider.source)
+            } catch {
+                update = .unavailable(id, status: .failed, at: time, source: provider.source)
             }
-            // Publish each completion so a failed/slow provider does not hide successful peers.
-            for await update in group {
-                await store.merge(update, at: now())
-                inFlight.remove(update.id)
-            }
+            await self?.finish(update.withMaximumAge(maximumAge), token: token, epoch: generation, cancelled: Task.isCancelled)
         }
+        inFlight[id] = Flight(token: token, task: task)
+        return task
+    }
+
+    private func finish(_ update: MetricUpdate, token: UUID, epoch generation: UInt, cancelled: Bool) async {
+        guard inFlight[update.id]?.token == token else { return }
+        inFlight.removeValue(forKey: update.id)
+        guard generation == epoch, !cancelled, !suspended else { return }
+        await store.merge(update, at: now(), epoch: generation)
     }
 }

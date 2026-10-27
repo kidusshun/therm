@@ -90,6 +90,11 @@ public struct MetricReading<Value: Codable & Equatable & Sendable>: Codable, Equ
         guard status != .available else { return self }
         return Self(unavailable: status, at: sampledAt, source: source, maximumAge: maximumAge)
     }
+
+    func withMaximumAge(_ age: TimeInterval) -> Self {
+        if let value, availability == .available { return Self(value, at: sampledAt, source: source, maximumAge: age) }
+        return Self(unavailable: availability, at: sampledAt, source: source, maximumAge: age)
+    }
 }
 
 public enum SensorLocation: String, Codable, Sendable { case cpuZone, gpuZone, battery, fan, other }
@@ -117,5 +122,10 @@ public struct SensorReading: Codable, Equatable, Identifiable, Sendable {
     public func invalidatingExpired(at uptime: TimeInterval) -> Self {
         Self(id: id, label: label, location: location, locationConfidence: locationConfidence, unit: unit,
              useForDefaultCPU: useForDefaultCPU, measurement: measurement.invalidatingExpired(at: uptime))
+    }
+
+    func withMaximumAge(_ age: TimeInterval) -> Self {
+        Self(id: id, label: label, location: location, locationConfidence: locationConfidence, unit: unit,
+             useForDefaultCPU: useForDefaultCPU, measurement: measurement.withMaximumAge(age))
     }
 }

@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import ThermMonitoring
 
 public struct module_c {
     public var name: String
@@ -103,6 +104,9 @@ open class Module {
     private var readers: [Reader_p] = []
     private var popupVisible = false
     private var settingsVisible = false
+    private var latestSnapshot: MetricSnapshot?
+    private var presentedUpdates: [MetricID: MetricUpdate] = [:]
+    private var monitoringMasks: [NSView: NSView] = [:]
     
     private var pauseState: Bool {
         get { Store.shared.bool(key: "pause", defaultValue: false) }
@@ -209,6 +213,7 @@ open class Module {
         self.startReaders()
         self.menuBar.enable()
         self.window?.setState(self.enabled)
+        self.refreshMonitoringPresentation()
         debug("Module enabled", log: self.log)
     }
     
@@ -234,6 +239,38 @@ open class Module {
     public func setReaders(_ list: [Reader_p?]) {
         self.readers = list.filter({ $0 != nil }).map({ $0! as Reader_p })
     }
+
+    // Production modules receive immutable measurements; they do not own acquisition readers.
+    public func updateSnapshot(_ snapshot: MetricSnapshot) {
+        latestSnapshot = snapshot
+        if enabled { consume(snapshot.invalidatingExpired(at: ProcessInfo.processInfo.systemUptime)) }
+    }
+    open func consume(_ snapshot: MetricSnapshot) {}
+
+    public func changed(_ update: MetricUpdate) -> Bool {
+        guard presentedUpdates[update.id] != update else { return false }
+        presentedUpdates[update.id] = update
+        return true
+    }
+    public func refreshMonitoringPresentation() {
+        presentedUpdates = [:]
+        if let latestSnapshot { updateSnapshot(latestSnapshot) }
+    }
+
+    public func setMonitoringAvailable(_ available: Bool) {
+        let menuHosts: [NSView] = [menuBar.view] + menuBar.widgets.map { $0.item }
+        let hosts = menuHosts + [popupView, portal, previewView].compactMap { $0 }
+        for host in hosts {
+            if available {
+                monitoringMasks.removeValue(forKey: host)?.removeFromSuperview()
+            } else {
+                let mask = monitoringMasks[host] ?? MonitoringUnavailableView(frame: host.bounds, compact: menuHosts.contains { $0 === host })
+                mask.frame = host.bounds
+                host.addSubview(mask, positioned: .above, relativeTo: nil)
+                monitoringMasks[host] = mask
+            }
+        }
+    }
     
     // determine if module is available (can be overrided in module)
     open func isAvailable() -> Bool { return true }
@@ -257,12 +294,14 @@ open class Module {
     // call when popup appear/disappear
     private func popupVisibilityCallback(_ state: Bool) {
         self.popupVisible = state
+        if state { self.refreshMonitoringPresentation() }
         self.updateReaderVisibility()
     }
     
     @objc private func listenForWindowOpen(_ notification: Notification) {
         guard let state = notification.userInfo?["state"] as? Bool else { return }
         self.settingsVisible = state && (notification.userInfo?["module"] as? String == self.config.name)
+        if self.settingsVisible { self.refreshMonitoringPresentation() }
         self.updateReaderVisibility()
     }
     
@@ -392,4 +431,17 @@ open class Module {
             NotificationCenter.default.post(name: .toggleModule, object: nil, userInfo: ["module": self.config.name, "state": true])
         }
     }
+}
+
+private final class MonitoringUnavailableView: NSView {
+    init(frame: NSRect, compact: Bool) {
+        super.init(frame: frame)
+        autoresizingMask = [.width, .height]
+        let label = NSTextField(labelWithString: compact ? "—" : "Reading unavailable")
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([label.centerXAnchor.constraint(equalTo: centerXAnchor), label.centerYAnchor.constraint(equalTo: centerYAnchor)])
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func draw(_ dirtyRect: NSRect) { NSColor.windowBackgroundColor.setFill(); bounds.fill() }
 }

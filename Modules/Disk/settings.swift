@@ -83,35 +83,14 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
     
     public func load(widgets: [widget_t]) {
         self.subviews.forEach{ $0.removeFromSuperview() }
-        
-        self.addArrangedSubview(PreferencesSection([
-            PreferencesRow(localizedString("Update interval"), component: selectView(
-                action: #selector(self.changeUpdateInterval),
-                items: ReaderUpdateIntervals,
-                selected: "\(self.updateIntervalValue)"
-            ))
-        ]))
-        
-        self.addArrangedSubview(PreferencesSection([
-            PreferencesRow(localizedString("Number of top processes"), component: selectView(
-                action: #selector(self.changeNumberOfProcesses),
-                items: NumbersOfProcesses.map{ KeyValue_t(key: "\($0)", value: "\($0)") },
-                selected: "\(self.numberOfProcesses)"
-            ))
-        ]))
+
         
         self.button = selectView(
             action: #selector(self.handleSelection),
             items: [],
             selected: ""
         )
-        self.addArrangedSubview(PreferencesSection([
-            PreferencesRow(localizedString("Disk to show"), component: self.button!),
-            PreferencesRow(localizedString("Show removable disks"), component: switchView(
-                action: #selector(self.toggleRemovable),
-                state: self.removableState
-            ))
-        ]))
+
         
         if widgets.contains(where: { $0 == .speed }) {
             self.addArrangedSubview(PreferencesSection([
@@ -127,23 +106,6 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
                 ))
             ]))
         }
-        
-        self.addArrangedSubview(PreferencesSection(title: "SMART", [
-            PreferencesRow("SMART", component: switchView(
-                action: #selector(self.toggleSMART),
-                state: self.SMARTState
-            )),
-            PreferencesRow(localizedString("Update interval"), component: selectView(
-                action: #selector(self.changeSMARTUpdateInterval),
-                items: ReaderUpdateIntervals,
-                selected: "\(self.updateSMARTIntervalValue)"
-            )),
-            PreferencesRow("ATA SMART", component: switchView(
-                action: #selector(self.toggleATASMART),
-                state: self.ATASMARTState
-            ))
-        ]))
-        
         if widgets.contains(where: { $0 == .text }) {
             let textField = self.inputField(id: "text", value: self.textValue, placeholder: localizedString("This will be visible in the text widget"))
             self.addArrangedSubview(PreferencesSection([
