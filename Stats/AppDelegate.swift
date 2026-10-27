@@ -15,11 +15,18 @@ import Net
 import Battery
 import Sensors
 import GPU
+import ThermMonitoring
 
 var modules: [Module] = []
 
 @main
+@MainActor
 class AppDelegate: NSObject, NSApplicationDelegate {
+    internal let monitoringPresentation = MonitoringPresentation()
+    private let monitoringStore = SnapshotStore()
+    private var monitoringCollector: MonitoringCollector?
+    private var monitoringUpdates: Task<Void, Never>?
+    private var initialCollection: Task<Void, Never>?
     internal var settingsWindow: SettingsWindow?
     internal var menuBarItem: NSStatusItem?
     internal lazy var combinedView = CombinedView()
@@ -36,6 +43,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         self.suppressStatusBarTilingConstraintUpdates()
         self.defaultValues()
+        self.startMonitoringDataLayer()
         modules = [CPU(), GPU(), RAM(), Disk(), Sensors(), Network(), Battery()]
         _ = self.combinedView
         modules.reversed().forEach { $0.mount() }
@@ -54,11 +62,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        self.monitoringUpdates?.cancel()
+        self.initialCollection?.cancel()
         modules.forEach { $0.terminate() }
         DB.shared.flush()
     }
 
-    deinit { NotificationCenter.default.removeObserver(self) }
+    deinit {
+        self.monitoringUpdates?.cancel()
+        self.initialCollection?.cancel()
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    private func startMonitoringDataLayer() {
+        let store = self.monitoringStore
+        let collector = MonitoringCollector(providers: [SMCThermalProvider()], store: store)
+        self.monitoringCollector = collector
+        self.monitoringUpdates = Task { [weak self] in
+            for await snapshot in await store.updates() {
+                guard !Task.isCancelled else { break }
+                self?.monitoringPresentation.apply(snapshot)
+            }
+        }
+        // One explicit read proves the boundary now. Phase 6 supplies the only recurring schedule.
+        self.initialCollection = Task { await collector.collectOnce() }
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         self.ensureSettingsWindow().open(module: nil)

@@ -36,3 +36,8 @@ test-thermal-models:
 	python3 Kit/scripts/test-thermal-models.py "$(LOCAL_DERIVED_DATA)/Build/Products/Debug"
 
 .PHONY: test-thermal-models
+
+test-monitoring:
+	swift test
+
+.PHONY: test-monitoring

@@ -1,7 +1,7 @@
 # Therm implementation plan for the Stats fork
 
 Created: 2026-10-26  
-Status: Phase 3 code implemented and approved after two scoped Sol rounds. Phase 4 implementation starting. Charging capture passed; hardware acceptance remains partial (deliberate idle/independent comparison pending). See [hardware validation](docs/HARDWARE_VALIDATION_M4_PRO.md). Phases 4–6 are queued for sequential implementation and review.
+Status: Phase 3 code approved after two scoped Sol rounds. Phase 4 approved in one scoped Sol round. Phase 5 implementation starting; Phase 6 follows. Charging capture passed; hardware acceptance remains partial (deliberate idle/independent comparison pending). See [hardware validation](docs/HARDWARE_VALIDATION_M4_PRO.md).
 Specification: [Therm PRD](docs/THERM_PRD.md), copied from the agreed Therm specification on this date.  
 Fork: https://github.com/kidusshun/therm  
 Upstream baseline: `exelban/stats` at `5cf09a8cb0561ff24c28be4e5374d579d0601818` (`v3.0.23`).
@@ -81,12 +81,14 @@ Implementation verified by build and tests; active charging captured after the u
 
 **Start in:** `Kit/module/reader.swift`, `Kit/module/module.swift`, `Kit/types.swift`, and each retained module's `main.swift` and reader files.
 
-- [ ] Introduce typed `MetricSnapshot`, `SensorReading`, `ProcessUsage`, `MetricAvailability`, `MonitoringPreferences`, `AlertRule`, and incident models in an independent monitoring layer.
-- [ ] Include stable identifiers, sources, units, timestamps, and explicit availability. Use optional values for unavailable metrics and document invalidation/stale deadlines per sampling class.
-- [ ] Give providers timestamped reads and explicit failures. Remove dependencies on popup visibility, view classes, global module construction, and UI preference stores.
-- [ ] Publish immutable snapshots through a small observable presentation adapter. Keep collection/storage away from the main actor; keep AppKit/SwiftUI changes on the main actor.
-- [ ] Provide deterministic mock snapshots for idle, elevated load, charging, serious thermal state, missing sensors, stale data, and denied access.
-- [ ] Stop hydrating an old persisted reading as if it were a fresh measurement at launch.
+- [x] Introduce typed `MetricSnapshot`, `SensorReading`, `ProcessUsage`, `MetricAvailability`, `MonitoringPreferences`, `AlertRule`, and incident models in an independent monitoring layer.
+- [x] Include stable identifiers, sources, units, timestamps, and explicit availability. Use optional values for unavailable metrics and document invalidation/stale deadlines per sampling class.
+- [x] Give providers timestamped reads and explicit failures. Remove dependencies on popup visibility, view classes, global module construction, and UI preference stores.
+- [x] Publish immutable snapshots through a small observable presentation adapter. Keep collection/storage away from the main actor; keep AppKit/SwiftUI changes on the main actor.
+- [x] Provide deterministic mock snapshots for idle, elevated load, charging, serious thermal state, missing sensors, stale data, and denied access.
+- [x] Stop hydrating an old persisted reading as if it were a fresh measurement at launch.
+
+Implementation: [independent monitoring package and migration boundary](docs/MONITORING_ARCHITECTURE.md). Twelve package tests, the unsigned app build, artifact checks, eleven retained thermal regressions, and the live standalone snapshot probe passed. The app performs one explicit thermal collection through this layer; remaining native providers and replacing legacy recurring polling are Steps 5 and 6. Scoped code review approved in one Sol round with no findings.
 
 **Complete when:** the same providers can feed the new UI, history, alerts, and explanations without instantiating the old module views, with one failed provider leaving the others usable.
 

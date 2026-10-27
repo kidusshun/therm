@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A74000000000000000000003 /* ThermMonitoring in Frameworks */ = {isa = PBXBuildFile; productRef = A74000000000000000000002 /* ThermMonitoring */; };
 		A73000000000000000000002 /* ThermalSensors.swift in Sources */ = {isa = PBXBuildFile; fileRef = A73000000000000000000001 /* ThermalSensors.swift */; };
 		A41F0A000000000000000001 /* Licenses in Resources */ = {isa = PBXBuildFile; fileRef = A41F0A000000000000000002 /* Licenses */; };
 		4A05F9BD83C04F70BFFF7F37 /* Kit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 369463B2B7EA4AF0A895A9B6 /* Kit.swift */; };
@@ -838,6 +839,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A74000000000000000000003 /* ThermMonitoring in Frameworks */,
 				9AF9EE0924648751005D2270 /* Disk.framework in Frameworks */,
 				9AE29ADC249A50350071B02D /* Sensors.framework in Frameworks */,
 				9ABFF8FD248BEBCB00C9041A /* Battery.framework in Frameworks */,
@@ -1624,6 +1626,7 @@
 			);
 			name = Stats;
 			packageProductDependencies = (
+				A74000000000000000000002 /* ThermMonitoring */,
 			);
 			productName = Stats;
 			productReference = 9A1410F5229E721100D29793 /* Therm.app */;
@@ -1964,6 +1967,7 @@
 			);
 			mainGroup = 9A1410EC229E721100D29793;
 			packageReferences = (
+				A74000000000000000000001 /* XCLocalSwiftPackageReference "." */,
 			);
 			productRefGroup = 9A1410F6229E721100D29793 /* Products */;
 			projectDirPath = "";
@@ -3995,6 +3999,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A74000000000000000000001 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ".";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A74000000000000000000002 /* ThermMonitoring */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ThermMonitoring;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 9A1410ED229E721100D29793 /* Project object */;
 }
