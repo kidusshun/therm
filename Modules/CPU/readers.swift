@@ -276,6 +276,11 @@ public class TemperatureReader: Reader<Double> {
     }
     
     public override func read() {
+        if SystemKit.shared.device.platform == .m4Pro {
+            let samples = ThermalSensorReader().read(ThermalSensorCatalog.m4Pro.filter { $0.location == .cpuZone })
+            self.callback(ThermalSensorCatalog.hottestCPU(samples, at: ProcessInfo.processInfo.systemUptime))
+            return
+        }
         var temperature: Double? = nil
         
         if let value = SMC.shared.getValue("TC0D"), value < 110 {

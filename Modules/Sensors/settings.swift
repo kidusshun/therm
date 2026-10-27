@@ -28,7 +28,7 @@ internal class Settings: NSStackView, Settings_v {
     private let title: String
     private var list: [Sensor_p] = []
     private var sensorsPrefs: PreferencesSection?
-    private var selectedSensor: String = "Average System Total"
+    private var selectedSensor: String = "Hottest CPU"
     
     public init(_ module: ModuleType) {
         self.title = module.stringValue

@@ -28,7 +28,7 @@ public class Sensors: Module {
         self.settingsView = Settings(.sensors)
         self.popupView = Popup()
         self.portalView = Portal(.sensors)
-        self.selectedSensor = Store.shared.string(key: "\(ModuleType.sensors.stringValue)_sensor", defaultValue: "Average System Total")
+        self.selectedSensor = Store.shared.string(key: "\(ModuleType.sensors.stringValue)_sensor", defaultValue: "Hottest CPU")
         
         super.init(
             moduleType: .sensors,
@@ -95,7 +95,7 @@ public class Sensors: Module {
         activeWidgets.forEach { (w: SWidget) in
             switch w.item {
             case let widget as Mini:
-                if let active = value.sensors.first(where: { $0.key == self.selectedSensor }) {
+                if let active = value.sensors.first(where: { $0.key == self.selectedSensor }), active.availability == .available {
                     var value: Double = active.localValue/100
                     var unit: String = active.miniUnit
                     if let fan = active as? Fan, self.fanValueState == .percentage {
@@ -107,6 +107,8 @@ public class Sensors: Module {
                     }
                     widget.setValue(value)
                     widget.setSuffix(unit)
+                } else {
+                    widget.setUnavailable()
                 }
             case let widget as StackWidget:
                 var list: [Stack_t] = []
@@ -114,7 +116,7 @@ public class Sensors: Module {
                 value.sensors.forEach { (s: Sensor_p) in
                     if s.state {
                         var value = s.formattedMiniValue
-                        if let f = s as? Fan {
+                        if let f = s as? Fan, f.availability == .available {
                             if self.fanValueState == .percentage {
                                 value = "\(f.percentage)%"
                             }
@@ -127,13 +129,13 @@ public class Sensors: Module {
             case let widget as BarChart:
                 var flatList: [[ColorValue]] = []
                 value.sensors.filter{ $0 is Fan }.forEach { (s: Sensor_p) in
-                    if s.state, let f = s as? Fan {
+                    if s.state, let f = s as? Fan, f.availability == .available {
                         flatList.append([ColorValue(Double(f.percentage) / 100)])
                     }
                 }
                 widget.setValue(flatList)
             case let widget as IconWidget:
-                widget.setValue(value.sensors.contains(where: { $0 is Fan && !$0.isComputed && $0.value > 0 }))
+                widget.setValue(value.sensors.contains(where: { $0 is Fan && !$0.isComputed && $0.availability == .available && $0.value > 0 }))
             default: break
             }
         }

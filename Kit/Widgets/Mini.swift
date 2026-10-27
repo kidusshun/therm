@@ -19,6 +19,7 @@ public class Mini: WidgetWrapper {
     private var colors: [SColor] = SColor.allCases
     
     private var _value: Double = 0
+    private var _unavailable = false
     private var _pressureLevel: RAMPressure = .normal
     private var _colorZones: colorZones = (0.6, 0.8)
     private var _suffix: String = "%"
@@ -97,7 +98,9 @@ public class Mini: WidgetWrapper {
         var colorZones: colorZones = (0.6, 0.8)
         var label: String = ""
         var suffix: String = ""
+        var unavailable = false
         self.queue.sync {
+            unavailable = self._unavailable
             value = self._value
             pressureLevel = self._pressureLevel
             colorZones = self._colorZones
@@ -141,7 +144,7 @@ public class Mini: WidgetWrapper {
             NSAttributedString.Key.paragraphStyle: style
         ]
         let rect = CGRect(x: origin.x, y: origin.y, width: self.width - (Constants.Widget.margin.x*2), height: valueSize+1)
-        let str = NSAttributedString.init(string: "\(Int(value.rounded(toPlaces: 2) * 100))\(suffix)", attributes: stringAttributes)
+        let str = NSAttributedString.init(string: unavailable ? "—" : "\(Int(value.rounded(toPlaces: 2) * 100))\(suffix)", attributes: stringAttributes)
         str.draw(with: rect)
         
         self.setWidth(width)
@@ -149,7 +152,8 @@ public class Mini: WidgetWrapper {
     
     public func setValue(_ newValue: Double) {
         let updated = self.queue.sync { () -> Bool in
-            guard self._value != newValue else { return false }
+            guard self._value != newValue || self._unavailable else { return false }
+            self._unavailable = false
             self._value = newValue
             return true
         }
@@ -159,6 +163,11 @@ public class Mini: WidgetWrapper {
         })
     }
     
+    public func setUnavailable() {
+        self.queue.sync { self._unavailable = true }
+        DispatchQueue.main.async { self.needsDisplay = true }
+    }
+
     public func setPressure(_ newPressureLevel: RAMPressure) {
         let updated = self.queue.sync { () -> Bool in
             guard self._pressureLevel != newPressureLevel else { return false }

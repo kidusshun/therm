@@ -86,7 +86,7 @@ internal class Popup: PopupWrapper {
     private var initializedProcesses: Bool = false
     
     private let loadCache = PopupCache<CPU_Load>()
-    private let temperatureCache = PopupCache<Double>()
+    private let temperatureCache = PopupCache<(value: Double?, uptime: TimeInterval)>()
     private let frequencyCache = PopupCache<CPU_Frequency>()
     private let limitCache = PopupCache<CPU_Limit>()
     private let averageCache = PopupCache<CPU_AverageLoad>()
@@ -212,7 +212,7 @@ internal class Popup: PopupWrapper {
         usage.addSubview(self.circle!)
         
         self.temperatureCircle = PieChartView(frame: NSRect(x: 0, y: 0, width: temperature.frame.width, height: temperature.frame.height))
-        self.temperatureCircle!.toolTip = localizedString("CPU temperature")
+        self.temperatureCircle!.toolTip = localizedString("CPU hottest thermal zone")
         (self.temperatureCircle! as NSView).isHidden = true
         temperature.addSubview(self.temperatureCircle!)
         
@@ -436,16 +436,24 @@ internal class Popup: PopupWrapper {
     }
     
     public func temperatureCallback(_ value: Double?) {
-        guard let value else { return }
-        self.apply(value, to: self.temperatureCache, render: self.renderTemperature)
+        self.apply((value, ProcessInfo.processInfo.systemUptime), to: self.temperatureCache, render: self.renderTemperature)
     }
-    
-    private func renderTemperature(_ value: Double) {
+
+    private func renderTemperature(_ sample: (value: Double?, uptime: TimeInterval)) {
+        let age = ProcessInfo.processInfo.systemUptime - sample.uptime
+        guard let value = sample.value, age >= 0, age <= 5 else {
+            self.temperatureCache.value = nil
+            self.temperatureCircle?.isHidden = false
+            self.temperatureCircle?.setValue(0)
+            self.temperatureCircle?.setText("—")
+            self.temperatureCircle?.toolTip = "CPU temperature unavailable"
+            return
+        }
         if let view = self.temperatureCircle, (view as NSView).isHidden {
             view.isHidden = false
         }
         
-        self.temperatureCircle?.toolTip = "\(localizedString("CPU temperature")): \(temperature(value))"
+        self.temperatureCircle?.toolTip = "\(localizedString("CPU hottest thermal zone")): \(temperature(value))"
         self.temperatureCircle?.setValue(value/100)
         self.temperatureCircle?.setText(temperature(value))
         self.temperatureCircle?.display()

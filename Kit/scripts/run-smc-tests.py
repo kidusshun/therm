@@ -82,6 +82,7 @@ def run():
     source = source.replace("#if arch(arm64)", "#if TEST_ARM64")
     if re.search(r"\b(?:" + "|".join(BOUNDARIES) + r")\s*\(", source):
         raise RuntimeError("An unmocked OS call remains")
+    source += "\n" + (ROOT / "SMC/ThermalSensors.swift").read_text()
     tests = (TESTS / "SMC.swift").read_text()
     names = re.findall(r"^    func (test\w+)\(\)", tests, re.MULTILINE)
     if not names or len(names) != len(set(names)):

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A73000000000000000000002 /* ThermalSensors.swift in Sources */ = {isa = PBXBuildFile; fileRef = A73000000000000000000001 /* ThermalSensors.swift */; };
 		A41F0A000000000000000001 /* Licenses in Resources */ = {isa = PBXBuildFile; fileRef = A41F0A000000000000000002 /* Licenses */; };
 		4A05F9BD83C04F70BFFF7F37 /* Kit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 369463B2B7EA4AF0A895A9B6 /* Kit.swift */; };
 		5C038CF62D86EE8A00516809 /* SystemStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C038CF52D86EE8700516809 /* SystemStats.swift */; };
@@ -534,6 +535,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A73000000000000000000001 /* ThermalSensors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMC/ThermalSensors.swift; sourceTree = SOURCE_ROOT; };
 		A41F0A000000000000000002 /* Licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Licenses; sourceTree = "<group>"; };
 		0192A7ED2B017E190056F918 /* hi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = hi; path = hi.lproj/Localizable.strings; sourceTree = "<group>"; };
 		13BE56042D0E6963001C58EC /* en-AU */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "en-AU"; path = "en-AU.lproj/Localizable.strings"; sourceTree = "<group>"; };
@@ -1048,6 +1050,7 @@
 		9A1410EC229E721100D29793 = {
 			isa = PBXGroup;
 			children = (
+				A73000000000000000000001 /* ThermalSensors.swift */,
 				A41F0A000000000000000002 /* Licenses */,
 				9A1410F7229E721100D29793 /* Stats */,
 				9A343528243E26A0006B19F9 /* LaunchAtLogin */,
@@ -2200,6 +2203,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A73000000000000000000002 /* ThermalSensors.swift in Sources */,
 				5C621D822B4770D6004ED7AF /* process.swift in Sources */,
 				9AD7F866266F759200E5F863 /* smc.swift in Sources */,
 				9A2847612666AA2700EC1F6D /* PieChart.swift in Sources */,

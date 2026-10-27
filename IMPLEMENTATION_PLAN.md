@@ -1,7 +1,7 @@
 # Therm implementation plan for the Stats fork
 
 Created: 2026-10-26  
-Status: Phase 2 implementation and GPT-6.1 Sol code review complete; native visual acceptance remains blocked by Computer Use permissions. See [Phase 2 verification](docs/PHASE_2_LOCAL_READONLY.md). Phase 3 is next.
+Status: Phase 3 code implemented and approved after two scoped Sol rounds. Phase 4 implementation starting. Charging capture passed; hardware acceptance remains partial (deliberate idle/independent comparison pending). See [hardware validation](docs/HARDWARE_VALIDATION_M4_PRO.md). Phases 4–6 are queued for sequential implementation and review.
 Specification: [Therm PRD](docs/THERM_PRD.md), copied from the agreed Therm specification on this date.  
 Fork: https://github.com/kidusshun/therm  
 Upstream baseline: `exelban/stats` at `5cf09a8cb0561ff24c28be4e5374d579d0601818` (`v3.0.23`).
@@ -66,12 +66,14 @@ Phase 1 has been implemented and verified with unsigned arm64 builds, artifact c
 
 **Start in:** `SMC/smc.swift`, `Modules/Sensors/readers.swift`, `Modules/Sensors/values.swift`, `Modules/CPU/readers.swift`, and existing SMC tests.
 
-- [ ] Create a small read-only probe using existing test infrastructure or a command-scaffolded executable package. Discover CPU/GPU thermal-zone keys, battery temperature, and fan RPM on the actual M4 Pro.
-- [ ] Record hardware identifier, OS version, sensor key, source API, unit, location confidence, access requirements, and sample timestamps in a hardware-validation note.
+- [x] Create a small read-only probe using existing test infrastructure or a command-scaffolded executable package. Discover CPU/GPU thermal-zone keys, battery temperature, and fan RPM on the actual M4 Pro.
+- [x] Record hardware identifier, OS version, sensor key, source API, unit, location confidence, access requirements, and sample timestamps in a hardware-validation note.
 - [ ] Validate mappings at idle, while charging, and during ordinary development/browser/creative work against comparable trusted readings from the same locations.
-- [ ] Replace misleading per-core temperature labels with thermal-zone labels. Compute the default CPU temperature as the maximum of current validated CPU zones, never the upstream CPU reader's average or an unrelated fallback.
-- [ ] Represent unsupported, denied, stale, and failed reads explicitly. Never convert an unavailable reading to zero or silently keep an old value looking current.
-- [ ] Establish whether unprivileged access is sufficient. If access requires a helper, document the evidence and implement a minimal read-only authenticated interface only for the missing measurements. Registration requires explicit approval; denial must leave ordinary monitoring usable.
+- [x] Replace misleading per-core temperature labels with thermal-zone labels. Compute the default CPU temperature as the maximum of current validated CPU zones, never the upstream CPU reader's average or an unrelated fallback.
+- [x] Represent unsupported, denied, stale, and failed reads explicitly. Never convert an unavailable reading to zero or silently keep an old value looking current.
+- [x] Establish whether unprivileged access is sufficient. If access requires a helper, document the evidence and implement a minimal read-only authenticated interface only for the missing measurements. Registration requires explicit approval; denial must leave ordinary monitoring usable.
+
+Implementation verified by build and tests; active charging captured after the user connected power. Deliberate-idle and independent processor-location comparison remain pending. See [hardware note](docs/HARDWARE_VALIDATION_M4_PRO.md).
 
 **Complete when:** genuine CPU/GPU zone readings are demonstrated and their limitations documented, with fan RPM validated where available. If genuine processor readings remain inaccessible, report a feasibility blocker before investing in live dashboard polish. UI design with mock data may proceed independently.
 

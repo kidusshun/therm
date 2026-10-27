@@ -157,9 +157,25 @@ extension Float {
     }
 }
 
+public enum SMCReadStatus: String, Codable {
+    case available, unsupported, denied, failed
+}
+
+public struct SMCValueReading {
+    public let value: Double?
+    public let status: SMCReadStatus
+    public let kernelStatus: kern_return_t
+    public init(value: Double?, status: SMCReadStatus, kernelStatus: kern_return_t) {
+        self.value = value
+        self.status = status
+        self.kernelStatus = kernelStatus
+    }
+}
+
 public class SMC {
     public static let shared = SMC()
     private var conn: io_connect_t = 0
+    private var connectionStatus: kern_return_t = kIOReturnNotOpen
     private var _fanModeKeyIsLower: Bool?
     private let keyInfoLock = NSLock()
     private var keyInfoCache: [UInt32: SMCKeyData_t.keyInfo_t] = [:]
@@ -171,6 +187,7 @@ public class SMC {
         
         let matchingDictionary: CFMutableDictionary = IOServiceMatching("AppleSMC")
         result = IOServiceGetMatchingServices(kIOMainPortDefault, matchingDictionary, &iterator)
+        self.connectionStatus = result
         if result != kIOReturnSuccess {
             print("Error IOServiceGetMatchingServices(): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return
@@ -179,11 +196,13 @@ public class SMC {
         device = IOIteratorNext(iterator)
         IOObjectRelease(iterator)
         if device == 0 {
+            self.connectionStatus = kIOReturnNoDevice
             print("Error IOIteratorNext(): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
             return
         }
         
         result = IOServiceOpen(device, mach_task_self_, 0, &conn)
+        self.connectionStatus = result
         IOObjectRelease(device)
         if result != kIOReturnSuccess {
             print("Error IOServiceOpen(): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
@@ -202,6 +221,7 @@ public class SMC {
         self.keyInfoLock.lock()
         defer { self.keyInfoLock.unlock() }
         self.keyInfoCache.removeAll()
+        self.connectionStatus = kIOReturnNotOpen
         return IOServiceClose(conn)
     }
     
@@ -221,6 +241,32 @@ public class SMC {
                 return nil
             }
             
+            return Self.decodeValue(val)
+        }
+
+        return nil
+    }
+
+    /// Read a numeric value without treating valid zero RPM as a missing sensor.
+    public func readValue(_ key: String) -> SMCValueReading {
+        var raw = SMCVal_t(key)
+        let result = connectionStatus == kIOReturnSuccess ? read(&raw) : connectionStatus
+        guard result == kIOReturnSuccess else {
+            let status: SMCReadStatus
+            switch result {
+            case kIOReturnNotFound, kIOReturnNoDevice, kIOReturnUnsupported: status = .unsupported
+            case kIOReturnNotPrivileged, kIOReturnNotPermitted: status = .denied
+            default: status = .failed
+            }
+            return SMCValueReading(value: nil, status: status, kernelStatus: result)
+        }
+        guard raw.dataSize > 0, let value = Self.decodeValue(raw), value.isFinite else {
+            return SMCValueReading(value: nil, status: .failed, kernelStatus: kIOReturnBadArgument)
+        }
+        return SMCValueReading(value: value, status: .available, kernelStatus: result)
+    }
+
+    private static func decodeValue(_ val: SMCVal_t) -> Double? {
             switch val.dataType {
             case SMCDataType.UI8.rawValue:
                 return Double(val.bytes[0])
@@ -272,11 +318,8 @@ public class SMC {
             default:
                 return nil
             }
-        }
-        
-        return nil
     }
-    
+
     public func getStringValue(_ key: String) -> String? {
         var result: kern_return_t = 0
         var val: SMCVal_t = SMCVal_t(key)

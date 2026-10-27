@@ -136,7 +136,7 @@ public class CPU: Module {
             self?.popupView.averageCallback(value)
             self?.previewView.averageCallback(value)
         }
-        self.temperatureReader = TemperatureReader(.CPU, popup: true) { [weak self] value in
+        self.temperatureReader = TemperatureReader(.CPU, popup: true, restoreLastValue: false) { [weak self] value in
             self?.popupView.temperatureCallback(value)
         }
         

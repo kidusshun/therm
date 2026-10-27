@@ -32,7 +32,7 @@ internal class SensorsReader: Reader<Sensors_List> {
     
     init(callback: @escaping (T?) -> Void = {_ in }) {
         self.unknownSensorsState = Store.shared.bool(key: "Sensors_unknown", defaultValue: false)
-        super.init(.sensors, callback: callback)
+        super.init(.sensors, restoreLastValue: false, callback: callback)
         
         self.channels = self.getChannels()
         var dict: Unmanaged<CFMutableDictionary>?
@@ -116,16 +116,17 @@ internal class SensorsReader: Reader<Sensors_List> {
             }
         }
         
-        for sensor in list {
-            if let newValue = SMC.shared.getValue(sensor.key) {
-                if let idx = list.firstIndex(where: { $0.key == sensor.key }) {
-                    list[idx].value = newValue
-                }
+        for i in list.indices {
+            if list[i].type == .temperature || list[i].type == .fan {
+                self.updateThermalSensor(&list[i])
+            } else if let value = SMC.shared.getValue(list[i].key) {
+                list[i].value = value
             }
         }
-        
+
         var results: [Sensor_p] = []
         results += list.filter({ (s: Sensor_p) -> Bool in
+            if s.availability != .available { return true }
             if s.type == .temperature && (s.value == 0 || s.value > 110) {
                 return false
             } else if s.type == .current && s.value > 100 {
@@ -145,6 +146,17 @@ internal class SensorsReader: Reader<Sensors_List> {
         return results
     }
     
+    private func updateThermalSensor(_ sensor: inout Sensor_p) {
+        let location: ThermalLocation = sensor.type == .fan ? .fan :
+            sensor.group == .CPU ? .cpuZone : sensor.group == .GPU ? .gpuZone : .other
+        let descriptor = ThermalSensor(key: sensor.key, label: sensor.name, location: location)
+        let raw = SMC.shared.readValue(sensor.key)
+        let reading = Kit.SMCValueReading(value: raw.value, status: Kit.SMCReadStatus(rawValue: raw.status.rawValue) ?? .failed, kernelStatus: raw.kernelStatus)
+        let sample = ThermalSensorCatalog.sample(descriptor, reading: reading)
+        sensor.availability = sample.availability
+        if let value = sample.value { sensor.value = value }
+    }
+
     public override func read() {
         var sensors = self.list.sensors
         
@@ -152,17 +164,16 @@ internal class SensorsReader: Reader<Sensors_List> {
             guard sensors[i].group != .hid && !sensors[i].isComputed else { continue }
             if !self.unknownSensorsState && sensors[i].group == .unknown { continue }
             
-            var newValue = SMC.shared.getValue(sensors[i].key) ?? 0
-            if sensors[i].type == .temperature && sensors[i].group == .CPU &&
-                (newValue < 10 || newValue > 120) { // fix for m2 broken sensors
-                newValue = sensors[i].value
+            if sensors[i].type == .temperature || sensors[i].type == .fan {
+                self.updateThermalSensor(&sensors[i])
+            } else if let value = SMC.shared.getValue(sensors[i].key) {
+                sensors[i].value = value
             }
-            sensors[i].value = newValue
         }
         
-        var cpuSensors = sensors.filter({ $0.group == .CPU && $0.type == .temperature && $0.average }).map{ $0.value }
-        var gpuSensors = sensors.filter({ $0.group == .GPU && $0.type == .temperature && $0.average }).map{ $0.value }
-        let fanSensors = sensors.filter({ $0.type == .fan && !$0.isComputed })
+        var cpuSensors = sensors.filter({ $0.availability == .available && $0.group == .CPU && $0.type == .temperature && $0.average }).map{ $0.value }
+        var gpuSensors = sensors.filter({ $0.availability == .available && $0.group == .GPU && $0.type == .temperature && $0.average }).map{ $0.value }
+        let fanSensors = sensors.filter({ $0.availability == .available && $0.type == .fan && !$0.isComputed })
         
         #if arch(arm64)
         if self.HIDState {
@@ -214,22 +225,29 @@ internal class SensorsReader: Reader<Sensors_List> {
         }
         #endif
         
+        for i in sensors.indices where sensors[i].isComputed && (sensors[i].type == .temperature || sensors[i].type == .fan) {
+            sensors[i].availability = .failed
+        }
         if !cpuSensors.isEmpty {
             if let idx = sensors.firstIndex(where: { $0.key == "Average CPU" }) {
+                    sensors[idx].availability = .available
                 sensors[idx].value = cpuSensors.reduce(0, +) / Double(cpuSensors.count)
             }
             if let max = cpuSensors.max() {
                 if let idx = sensors.firstIndex(where: { $0.key == "Hottest CPU" }) {
+                    sensors[idx].availability = .available
                     sensors[idx].value = max
                 }
             }
         }
         if !gpuSensors.isEmpty {
             if let idx = sensors.firstIndex(where: { $0.key == "Average GPU" }) {
+                    sensors[idx].availability = .available
                 sensors[idx].value = gpuSensors.reduce(0, +) / Double(gpuSensors.count)
             }
             if let max = gpuSensors.max() {
                 if let idx = sensors.firstIndex(where: { $0.key == "Hottest GPU" }) {
+                    sensors[idx].availability = .available
                     sensors[idx].value = max
                 }
             }
@@ -238,6 +256,7 @@ internal class SensorsReader: Reader<Sensors_List> {
             if let f = fanSensors.max(by: { $0.value < $1.value }) as? Fan {
                 if let idx = sensors.firstIndex(where: { $0.key == "Fastest fan" }) {
                     if var fan = sensors[idx] as? Fan {
+                        fan.availability = .available
                         fan.value = f.value
                         fan.minSpeed = f.minSpeed
                         fan.maxSpeed = f.maxSpeed
@@ -288,8 +307,8 @@ internal class SensorsReader: Reader<Sensors_List> {
     private func initCalculatedSensors(_ sensors: [Sensor_p]) -> [Sensor_p] {
         var list: [Sensor_p] = []
         
-        var cpuSensors = sensors.filter({ $0.group == .CPU && $0.type == .temperature && $0.average }).map{ $0.value }
-        var gpuSensors = sensors.filter({ $0.group == .GPU && $0.type == .temperature && $0.average }).map{ $0.value }
+        var cpuSensors = sensors.filter({ $0.availability == .available && $0.group == .CPU && $0.type == .temperature && $0.average }).map{ $0.value }
+        var gpuSensors = sensors.filter({ $0.availability == .available && $0.group == .GPU && $0.type == .temperature && $0.average }).map{ $0.value }
         
         #if arch(arm64)
         if self.HIDState {
@@ -298,20 +317,20 @@ internal class SensorsReader: Reader<Sensors_List> {
         }
         #endif
         
-        let fanSensors = sensors.filter({ $0.type == .fan && !$0.isComputed })
+        let fanSensors = sensors.filter({ $0.availability == .available && $0.type == .fan && !$0.isComputed })
         
         if !cpuSensors.isEmpty {
             let value = cpuSensors.reduce(0, +) / Double(cpuSensors.count)
             list.append(Sensor(key: "Average CPU", name: "Average CPU", value: value, group: .CPU, type: .temperature, platforms: Platform.all, isComputed: true))
-            if let max = cpuSensors.max() {
-                list.append(Sensor(key: "Hottest CPU", name: "Hottest CPU", value: max, group: .CPU, type: .temperature, platforms: Platform.all, isComputed: true))
-            }
+        }
+        if sensors.contains(where: { $0.group == .CPU && $0.type == .temperature && $0.average && !$0.isComputed }) {
+            list.append(Sensor(key: "Hottest CPU", name: "CPU hottest thermal zone", value: cpuSensors.max() ?? 0, availability: cpuSensors.isEmpty ? .failed : .available, group: .CPU, type: .temperature, platforms: Platform.all, isComputed: true))
         }
         if !gpuSensors.isEmpty {
             let value = gpuSensors.reduce(0, +) / Double(gpuSensors.count)
             list.append(Sensor(key: "Average GPU", name: "Average GPU", value: value, group: .GPU, type: .temperature, platforms: Platform.all, isComputed: true))
             if let max = gpuSensors.max() {
-                list.append(Sensor(key: "Hottest GPU", name: "Hottest GPU", value: max, group: .GPU, type: .temperature, platforms: Platform.all, isComputed: true))
+                list.append(Sensor(key: "Hottest GPU", name: "GPU hottest thermal zone", value: max, group: .GPU, type: .temperature, platforms: Platform.all, isComputed: true))
             }
         }
         if !fanSensors.isEmpty && fanSensors.count > 1 {

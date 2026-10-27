@@ -223,14 +223,16 @@ internal class SensorView: NSStackView {
     }
     
     public func update(_ sensor: Sensor_p) {
+        self.toolTip = "\(sensor.name): \(sensor.availability.rawValue)"
         var value = sensor.formattedPopupValue
-        if let fan = sensor as? Fan {
+        if let fan = sensor as? Fan, fan.availability == .available {
             value = self.fanValueState == .percentage ? "\(fan.percentage)%" : fan.formattedValue
         }
         self.valueView.update(value)
     }
     
     public func addHistoryPoint(_ sensor: Sensor_p) {
+        guard sensor.availability == .available else { return }
         self.chartView.update(sensor.localValue, sensor.unit)
     }
     

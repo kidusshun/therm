@@ -84,7 +84,7 @@ open class Reader<T: Codable>: NSObject, ReaderInternal_p {
     private var alignGeneration: UInt = 0
     private let alignQueue = DispatchQueue(label: "eu.exelban.readerAlignQueue")
     
-    public init(_ module: ModuleType, popup: Bool = false, preview: Bool = false, history: Bool = false, callback: @escaping (T?) -> Void = {_ in }) {
+    public init(_ module: ModuleType, popup: Bool = false, preview: Bool = false, history: Bool = false, restoreLastValue: Bool = true, callback: @escaping (T?) -> Void = {_ in }) {
         self.popup = popup
         self.preview = preview
         self.module = module
@@ -93,7 +93,7 @@ open class Reader<T: Codable>: NSObject, ReaderInternal_p {
         
         super.init()
         DB.shared.setup(T.self, "\(module.stringValue)@\(self.name)")
-        if let lastValue = DB.shared.findOne(T.self, key: "\(module.stringValue)@\(self.name)") {
+        if restoreLastValue, let lastValue = DB.shared.findOne(T.self, key: "\(module.stringValue)@\(self.name)") {
             self.value = lastValue
             callback(lastValue)
         }
@@ -115,9 +115,9 @@ open class Reader<T: Codable>: NSObject, ReaderInternal_p {
     public func callback(_ value: T?) {
         let moduleKey = "\(self.module.stringValue)@\(self.name)"
         self.value = value
+        self.callbackHandler(value)
         if let value {
             self.recordHistory(value)
-            self.callbackHandler(value)
             if let ts = self.lastDBWrite, let interval = self.interval, Date().timeIntervalSince(ts) > interval * 10 {
                 DB.shared.insert(key: moduleKey, value: value)
                 self.lastDBWrite = Date()
