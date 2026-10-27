@@ -29,17 +29,17 @@ public enum MockSnapshots {
                          ProcessUsage(id: .init(pid: 101, startTime: 2), name: "Browser", cpuPercent: elevated ? 65 : 1)]
         let rates = ByteRates(readBytesPerSecond: 4096, writeBytesPerSecond: 1024)
         var updates: [MetricUpdate] = [
-            .cpu(reading(cpu)), .processes(reading(processes, .processes)),
+            .cpu(reading(cpu)), .processes(reading(ProcessSnapshot(entries: processes, deniedCount: 0, disappearedCount: 0), .processes)),
             .memory(reading(MemoryUsage(totalBytes: 24 << 30, usedBytes: 12 << 30, activeBytes: 8 << 30,
                                        inactiveBytes: 3 << 30, wiredBytes: 2 << 30, compressedBytes: 2 << 30,
-                                       cachedBytes: 3 << 30, swap: .init(totalBytes: 1 << 30, usedBytes: 0),
+                                       cachedBytes: 3 << 30, appBytes: 8 << 30, swap: .init(totalBytes: 1 << 30, usedBytes: 0), swapAvailability: .available,
                                        pressure: .normal, pressureAvailability: .available))),
             .battery(reading(BatteryUsage(chargePercent: 64, state: charging ? .charging : .discharging,
                                          powerSource: charging ? .external : .battery, temperatureCelsius: charging ? 33 : 28,
                                          remainingSeconds: charging ? nil : 7200))),
             .batteryHealth(reading(BatteryHealth(healthPercent: 96, cycleCount: 100), .capacity)),
             .network(reading(NetworkUsage(interfaces: [.init(id: "mock:en0:1", name: "en0", isActive: true,
-                                                             isLoopback: false, rates: rates, availability: .available)], combinedRates: rates))),
+                                                             isLoopback: false, rates: rates, availability: .available)], combinedRates: rates, combinedAvailability: .available))),
             .diskIO(reading(rates)), .diskCapacity(reading(DiskCapacity(totalBytes: 512 << 30, availableBytes: 200 << 30), .capacity)),
             .thermalState(reading(scenario == .seriousThermal ? ThermalState.serious : .nominal)), .sensors(reading(sensors))
         ]

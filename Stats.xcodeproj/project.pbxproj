@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A75000000000000000000002 /* NativeProcessAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = A75000000000000000000001 /* NativeProcessAccess.swift */; };
 		A74000000000000000000003 /* ThermMonitoring in Frameworks */ = {isa = PBXBuildFile; productRef = A74000000000000000000002 /* ThermMonitoring */; };
 		A73000000000000000000002 /* ThermalSensors.swift in Sources */ = {isa = PBXBuildFile; fileRef = A73000000000000000000001 /* ThermalSensors.swift */; };
 		A41F0A000000000000000001 /* Licenses in Resources */ = {isa = PBXBuildFile; fileRef = A41F0A000000000000000002 /* Licenses */; };
@@ -536,6 +537,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A75000000000000000000001 /* NativeProcessAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/ThermMonitoring/NativeProcessAccess.swift; sourceTree = SOURCE_ROOT; };
 		A73000000000000000000001 /* ThermalSensors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMC/ThermalSensors.swift; sourceTree = SOURCE_ROOT; };
 		A41F0A000000000000000002 /* Licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Licenses; sourceTree = "<group>"; };
 		0192A7ED2B017E190056F918 /* hi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = hi; path = hi.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -1053,6 +1055,7 @@
 			isa = PBXGroup;
 			children = (
 				A73000000000000000000001 /* ThermalSensors.swift */,
+				A75000000000000000000001 /* NativeProcessAccess.swift */,
 				A41F0A000000000000000002 /* Licenses */,
 				9A1410F7229E721100D29793 /* Stats */,
 				9A343528243E26A0006B19F9 /* LaunchAtLogin */,
@@ -2208,6 +2211,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A73000000000000000000002 /* ThermalSensors.swift in Sources */,
+				A75000000000000000000002 /* NativeProcessAccess.swift in Sources */,
 				5C621D822B4770D6004ED7AF /* process.swift in Sources */,
 				9AD7F866266F759200E5F863 /* smc.swift in Sources */,
 				9A2847612666AA2700EC1F6D /* PieChart.swift in Sources */,

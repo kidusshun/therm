@@ -32,7 +32,7 @@ private let time = MockSnapshots.referenceTime
     for scenario in MockScenario.allCases { #expect(MockSnapshots.make(scenario) == MockSnapshots.make(scenario)) }
     #expect(MockSnapshots.make(.charging).battery.value?.state == .charging)
     #expect(MockSnapshots.make(.seriousThermal).thermalState.value == .serious)
-    #expect(MockSnapshots.make(.elevatedLoad).processes.value?.first?.cpuPercent == 140)
+    #expect(MockSnapshots.make(.elevatedLoad).processes.value?.entries.first?.cpuPercent == 140)
     #expect(MockSnapshots.make(.missingSensors).hottestCPU(at: time.uptime) == nil)
     #expect(MockSnapshots.make(.deniedAccess).sensors.availability == .denied)
     #expect(MockSnapshots.make(.staleData).cpu.availability == .stale)

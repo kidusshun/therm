@@ -96,14 +96,16 @@ Implementation: [independent monitoring package and migration boundary](docs/MON
 
 **Start in:** `Modules/CPU/readers.swift`, `Modules/RAM/readers.swift`, `Modules/Battery/readers.swift`, `Modules/Net/readers.swift`, `Modules/Disk/readers.swift`, and the sensor adapter from Step 3.
 
-- [ ] CPU: retain useful Mach-counter logic, expose overall 0–100% and per-core usage, and collect load averages/uptime through native APIs.
-- [ ] Processes: replace `ps`/`top` sampling with native enumeration and CPU-time deltas. Return the five highest CPU consumers, use one-core-based percentages, and handle process exits, PID reuse, permission failures, and disappearing names.
-- [ ] Memory: expose usage breakdown, compression, swap, and actual system pressure with validated units and failure handling.
-- [ ] Battery: expose charge, charging state, power source, health, battery temperature, and remaining-time estimates when supported. Handle desktops/missing batteries and charging transitions explicitly.
-- [ ] Network: compute per-interface and combined rates from native counters and monotonic elapsed time; exclude loopback from combined totals and handle inactive/replaced interfaces. Do not collect destinations or require Wi-Fi location permission for throughput.
-- [ ] Disk: prioritize startup-volume free space and supported system I/O throughput. Avoid double-counting storage-device ancestry and distinguish unavailable throughput from zero activity.
-- [ ] Thermal state: observe `ProcessInfo.thermalState` and changes independently of sensor temperature. Keep thermal pressure distinct from numerical temperatures.
-- [ ] Remove production polling via `top`, `ps`, `nettop`, `ioreg`, `uptime`, `pmset`, or `powermetrics` from retained monitoring paths. Optional GPU utilization/frequency/power work stays after required v1 measurements.
+- [x] CPU: retain useful Mach-counter logic, expose overall 0–100% and per-core usage, and collect load averages/uptime through native APIs.
+- [x] Processes: replace `ps`/`top` sampling with native enumeration and CPU-time deltas. Return the five highest CPU consumers, use one-core-based percentages, and handle process exits, PID reuse, permission failures, and disappearing names.
+- [x] Memory: expose usage breakdown, compression, swap, and actual system pressure with validated units and failure handling.
+- [x] Battery: expose charge, charging state, power source, health, battery temperature, and remaining-time estimates when supported. Handle desktops/missing batteries and charging transitions explicitly.
+- [x] Network: compute per-interface and combined rates from native counters and monotonic elapsed time; exclude loopback from combined totals and handle inactive/replaced interfaces. Do not collect destinations or require Wi-Fi location permission for throughput.
+- [x] Disk: prioritize startup-volume free space and supported system I/O throughput. Avoid double-counting storage-device ancestry and distinguish unavailable throughput from zero activity.
+- [x] Thermal state: observe `ProcessInfo.thermalState` and changes independently of sensor temperature. Keep thermal pressure distinct from numerical temperatures.
+- [x] Remove production polling via `top`, `ps`, `nettop`, `ioreg`, `uptime`, `pmset`, or `powermetrics` from retained monitoring paths. Optional GPU utilization/frequency/power work stays after required v1 measurements.
+
+Implementation and actual-host observations: [native provider validation](docs/NATIVE_PROVIDER_VALIDATION.md). All 23 package tests, the unsigned app build, artifact checks and eleven retained thermal regressions pass. Two bounded native collection passes produce all ten metric families, with partial process access and sampling-window limitations documented. Scoped Sol review approved in two rounds after one CPU display-format fix; timing migration and duplicate-reader removal remain Step 6.
 
 **Complete when:** each required metric matches comparable system observations within documented sampling differences. Focus tests on normalization, PID reuse, rate deltas, counter resets, and unsupported data.
 

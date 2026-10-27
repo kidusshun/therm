@@ -273,7 +273,8 @@ internal class Popup: PopupWrapper {
         
         let view: NSView = NSView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: self.processesHeight))
         view.heightAnchor.constraint(equalToConstant: view.bounds.height).isActive = true
-        let separator = separatorView(localizedString("Top processes"), origin: NSPoint(x: 0, y: self.processesHeight-Constants.Popup.separatorHeight), width: self.frame.width)
+        let separator = separatorView(localizedString("Top CPU processes"), origin: NSPoint(x: 0, y: self.processesHeight-Constants.Popup.separatorHeight), width: self.frame.width)
+        separator.toolTip = "CPU usage: 100% means one CPU core"
         let container: ProcessesView = ProcessesView(
             frame: NSRect(x: 0, y: 0, width: self.frame.width, height: separator.frame.origin.y),
             values: [(localizedString("Usage"), nil)],
@@ -382,7 +383,7 @@ internal class Popup: PopupWrapper {
             
             for i in 0..<list.count {
                 let process = list[i]
-                self.processes?.set(i, process, ["\(process.usage)%"])
+                self.processes?.set(i, process, ["\(process.usage.roundTo(decimalPlaces: 1))%"])
             }
             
             self.processesInitialized = true

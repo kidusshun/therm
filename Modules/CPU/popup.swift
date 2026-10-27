@@ -510,7 +510,7 @@ internal class Popup: PopupWrapper {
             
             for i in 0..<list.count {
                 let process = list[i]
-                self.processes?.set(i, process, ["\(process.usage)%"])
+                self.processes?.set(i, process, [String(format: "%.1f%%", process.usage)])
             }
             
             self.initializedProcesses = true

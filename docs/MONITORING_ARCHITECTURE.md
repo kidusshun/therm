@@ -13,6 +13,8 @@ The root Swift package was scaffolded with `swift package init --type library --
 
 The old interface remains operational during this staged migration. Its reader persistence replay has been removed for every reader, including optional readers. The new package is independently usable now; Phase 5 implements the remaining native providers, and Phase 6 will switch the retained presentation consumers to the single coordinator and remove duplicate legacy polling. The future UI/history/alert/explanation code consumes these snapshots rather than constructing old module views. This phase does not claim all legacy measurement code is already migrated.
 
+Phase 5 update: all required native providers are now supplied by `NativeProviders.make()` and the app's one explicit collection pass uses that set. The standalone probe makes two bounded passes to establish rate baselines. Transitional process lists also use native libproc access rather than subprocess polling. See [native provider contracts and observations](NATIVE_PROVIDER_VALIDATION.md); recurring legacy collection is still replaced in Phase 6.
+
 ## Identity, units, and freshness
 
 Metric IDs are fixed enum values. Sensor IDs are source-qualified SMC keys, with location confidence, eligibility for the CPU default, and per-sensor units retained. Process identities pair a PID with a native birth token; only name and CPU percentage belong in process values, without executable paths or arguments.

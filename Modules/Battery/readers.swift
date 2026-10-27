@@ -250,67 +250,25 @@ internal class UsageReader: Reader<Battery_Usage> {
 }
 
 public class ProcessReader: Reader<[TopProcess]> {
-    private var numberOfProcesses: Int {
-        get {
-            return Store.shared.int(key: "Battery_processes", defaultValue: 8)
-        }
-    }
-    
+    private let sampler = NativeProcessSampler()
+    private let readLock = NSLock()
+    private var numberOfProcesses: Int { Store.shared.int(key: "Battery_processes", defaultValue: 8) }
     public override func setup() {
         self.popup = true
     }
-    
+    public override func pause() { super.pause(); readLock.lock(); sampler.reset(); readLock.unlock() }
+    public override func stop() { super.stop(); readLock.lock(); sampler.reset(); readLock.unlock() }
     public override func read() {
-        if self.numberOfProcesses == 0 {
-            return
-        }
-        
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/top")
-        task.arguments = ["-o", "power", "-l", "2", "-n", "\(self.numberOfProcesses)", "-stats", "pid,command,power"]
-        
-        let outputPipe = Pipe()
-        defer {
-            outputPipe.fileHandleForReading.closeFile()
-        }
-        task.standardOutput = outputPipe
-        
+        guard readLock.try() else { return }
+        defer { readLock.unlock() }
+        guard numberOfProcesses > 0 else { self.callback([]); return }
         do {
-            try task.run()
-        } catch let err {
-            error("error read ps: \(err.localizedDescription)", log: self.log)
-            return
-        }
-        
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        if outputData.isEmpty {
-            return
-        }
-        
-        let output = String(data: outputData.advanced(by: outputData.count/2), encoding: .utf8)
-        guard let output, !output.isEmpty else { return }
-        
-        var processes: [TopProcess] = []
-        output.enumerateLines { (line, _) in
-            if line.matches("^\\d+ *[^(\\d)]*\\d+\\.*\\d* *$") {
-                let str = line.trimmingCharacters(in: .whitespaces)
-                let pidFind = str.findAndCrop(pattern: "^\\d+")
-                let usageFind = pidFind.remain.findAndCrop(pattern: " +[0-9]+.*[0-9]*$")
-                let command = usageFind.remain.trimmingCharacters(in: .whitespaces)
-                let pid = Int(pidFind.cropped) ?? 0
-                guard let usage = Double(usageFind.cropped.filter("01234567890.".contains)) else {
-                    return
-                }
-                
-                var name: String = command
-                if let app = NSRunningApplication(processIdentifier: pid_t(pid)), let n = app.localizedName {
-                    name = n
-                }
-                
-                processes.append(TopProcess(pid: pid, name: name, usage: usage))
-            }
-        }
-        
-        self.callback(processes.suffix(self.numberOfProcesses).sorted(by: { $0.usage > $1.usage }))
+            let (_, usages) = try sampler.read()
+            let processes = usages.compactMap { usage -> TopProcess? in
+                guard let percent = usage.cpuPercent, percent.isFinite else { return nil }
+                return TopProcess(pid: Int(usage.counter.id.pid), name: usage.counter.name, usage: percent)
+            }.sorted { $0.usage > $1.usage }
+            self.callback(Array(processes.prefix(numberOfProcesses)))
+        } catch { sampler.reset(); self.callback([]) }
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 public enum MetricUpdate: Codable, Equatable, Sendable {
     case cpu(MetricReading<CPUUsage>)
-    case processes(MetricReading<[ProcessUsage]>)
+    case processes(MetricReading<ProcessSnapshot>)
     case memory(MetricReading<MemoryUsage>)
     case battery(MetricReading<BatteryUsage>)
     case batteryHealth(MetricReading<BatteryHealth>)
@@ -100,7 +100,7 @@ public struct MetricSnapshot: Codable, Equatable, Sendable {
     }
 
     public var cpu: MetricReading<CPUUsage> { if case .cpu(let value) = self[.cpu] { return value }; fatalError() }
-    public var processes: MetricReading<[ProcessUsage]> { if case .processes(let value) = self[.processes] { return value }; fatalError() }
+    public var processes: MetricReading<ProcessSnapshot> { if case .processes(let value) = self[.processes] { return value }; fatalError() }
     public var memory: MetricReading<MemoryUsage> { if case .memory(let value) = self[.memory] { return value }; fatalError() }
     public var battery: MetricReading<BatteryUsage> { if case .battery(let value) = self[.battery] { return value }; fatalError() }
     public var batteryHealth: MetricReading<BatteryHealth> { if case .batteryHealth(let value) = self[.batteryHealth] { return value }; fatalError() }
@@ -113,5 +113,15 @@ public struct MetricSnapshot: Codable, Equatable, Sendable {
     public func hottestCPU(at uptime: TimeInterval) -> Double? {
         sensors.currentValue(at: uptime)?.filter { $0.location == .cpuZone && $0.useForDefaultCPU }
             .compactMap { $0.measurement.currentValue(at: uptime) }.max()
+    }
+
+    public func batteryTemperature(at uptime: TimeInterval) -> SensorReading? {
+        if let value = battery.currentValue(at: uptime)?.temperatureCelsius, value.isFinite {
+            return SensorReading(id: "IOKit:AppleSmartBattery:Temperature", label: "Battery temperature", location: .battery,
+                                 locationConfidence: "AppleSmartBattery battery property", unit: .celsius, useForDefaultCPU: false,
+                                 measurement: .init(value, at: battery.sampledAt, source: battery.source, maximumAge: battery.maximumAge))
+        }
+        return sensors.currentValue(at: uptime)?.filter { $0.location == .battery && $0.measurement.currentValue(at: uptime) != nil }
+            .max { ($0.measurement.currentValue(at: uptime) ?? -.infinity) < ($1.measurement.currentValue(at: uptime) ?? -.infinity) }
     }
 }

@@ -76,7 +76,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startMonitoringDataLayer() {
         let store = self.monitoringStore
-        let collector = MonitoringCollector(providers: [SMCThermalProvider()], store: store)
+        let collector = MonitoringCollector(providers: NativeProviders.make(), store: store)
         self.monitoringCollector = collector
         self.monitoringUpdates = Task { [weak self] in
             for await snapshot in await store.updates() {

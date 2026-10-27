@@ -180,78 +180,28 @@ internal class LoadReader: Reader<CPU_Load> {
 }
 
 public class ProcessReader: Reader<[TopProcess]> {
-    private let title: String = "CPU"
-    
-    private var numberOfProcesses: Int {
-        get { Store.shared.int(key: "\(self.title)_processes", defaultValue: 8) }
-    }
-    
+    private let sampler = NativeProcessSampler()
+    private let readLock = NSLock()
+    private var numberOfProcesses: Int { Store.shared.int(key: "CPU_processes", defaultValue: 8) }
     public override func setup() {
         self.popup = true
         self.preview = true
-        self.setInterval(Store.shared.int(key: "\(self.title)_updateTopInterval", defaultValue: 1))
+        self.setInterval(Store.shared.int(key: "CPU_updateTopInterval", defaultValue: 1))
     }
-    
+    public override func pause() { super.pause(); readLock.lock(); sampler.reset(); readLock.unlock() }
+    public override func stop() { super.stop(); readLock.lock(); sampler.reset(); readLock.unlock() }
     public override func read() {
-        if self.numberOfProcesses == 0 {
-            return
-        }
-        
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/ps")
-        task.arguments = ["-Aceo pid,pcpu,comm", "-r"]
-        
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-        
-        defer {
-            outputPipe.fileHandleForReading.closeFile()
-            errorPipe.fileHandleForReading.closeFile()
-        }
-        
-        task.standardOutput = outputPipe
-        task.standardError = errorPipe
-        
+        guard readLock.try() else { return }
+        defer { readLock.unlock() }
+        guard numberOfProcesses > 0 else { self.callback([]); return }
         do {
-            try task.run()
-        } catch let err {
-            error("error read ps: \(err.localizedDescription)", log: self.log)
-            return
-        }
-        
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: outputData, encoding: .utf8)
-        _ = String(data: errorData, encoding: .utf8)
-        guard let output, !output.isEmpty else { return }
-        
-        var index = 0
-        var processes: [TopProcess] = []
-        output.enumerateLines { (line, stop) in
-            if index != 0 {
-                let str = line.trimmingCharacters(in: .whitespaces)
-                let pidFind = str.findAndCrop(pattern: "^\\d+")
-                let usageFind = pidFind.remain.findAndCrop(pattern: "^[0-9,.]+ ")
-                let command = usageFind.remain.trimmingCharacters(in: .whitespaces)
-                let pid = Int(pidFind.cropped) ?? 0
-                let usage = Double(usageFind.cropped.replacingOccurrences(of: ",", with: ".")) ?? 0
-                
-                var name: String = command
-                if let app = NSRunningApplication(processIdentifier: pid_t(pid)), let n = app.localizedName {
-                    name = n
-                }
-                if command.contains("com.apple.Virtua") && name.contains("Docker") {
-                    name = "Docker"
-                }
-                
-                processes.append(TopProcess(pid: pid, name: name, usage: usage))
-            }
-            
-            if index == self.numberOfProcesses { stop = true }
-            index += 1
-        }
-        
-        self.callback(processes)
+            let (_, usages) = try sampler.read()
+            let processes = usages.compactMap { usage -> TopProcess? in
+                guard let percent = usage.cpuPercent, percent.isFinite else { return nil }
+                return TopProcess(pid: Int(usage.counter.id.pid), name: usage.counter.name, usage: percent)
+            }.sorted { $0.usage > $1.usage }
+            self.callback(Array(processes.prefix(numberOfProcesses)))
+        } catch { sampler.reset(); self.callback([]) }
     }
 }
 
@@ -546,96 +496,16 @@ public class FrequencyReader: Reader<CPU_Frequency> {
     }
 }
 
+// Intel scheduler-limit sampling is outside Therm v1; thermal pressure is provided natively.
 public class LimitReader: Reader<CPU_Limit> {
-    private var limits: CPU_Limit = CPU_Limit()
-    
-    public override func read() {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        task.arguments = ["-g", "therm"]
-        
-        let outputPipe = Pipe()
-        defer {
-            outputPipe.fileHandleForReading.closeFile()
-        }
-        task.standardOutput = outputPipe
-        
-        do {
-            try task.run()
-        } catch let err {
-            error("error read pmset: \(err.localizedDescription)", log: self.log)
-            return
-        }
-        
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        guard let str = String(data: outputData, encoding: .utf8) else { return }
-        var lines = str.split(separator: "\n")
-        guard lines.count > 3 else { return }
-        lines.removeFirst(3)
-        
-        lines.forEach { (line: Substring) in
-            guard let value = Int(line.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()) else {
-                return
-            }
-            if line.contains("Scheduler") {
-                self.limits.scheduler = value
-            } else if line.contains("CPUs") {
-                self.limits.cpus = value
-            } else if line.contains("Speed") {
-                self.limits.speed = value
-            }
-        }
-        
-        self.callback(self.limits)
-    }
+    public override func read() { self.callback(nil) }
 }
 
 public class AverageLoadReader: Reader<CPU_AverageLoad> {
-    private var load: CPU_AverageLoad = CPU_AverageLoad()
-    
-    public override func setup() {
-        self.popup = false
-        self.setInterval(15)
-    }
-    
+    public override func setup() { self.popup = false; self.setInterval(15) }
     public override func read() {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/uptime")
-        
-        let outputPipe = Pipe()
-        defer {
-            outputPipe.fileHandleForReading.closeFile()
-        }
-        task.standardOutput = outputPipe
-        
-        do {
-            try task.run()
-        } catch let err {
-            error("error read uptime: \(err.localizedDescription)", log: self.log)
-            return
-        }
-        
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        guard let raw = String(data: outputData, encoding: .utf8), let line = raw.split(separator: "\n").first else {
-            return
-        }
-        
-        let str = line.trimmingCharacters(in: .whitespaces)
-        let strFind = str.findAndCrop(pattern: "(\\d+(.|,)\\d+ *){3}$")
-        let strArr = strFind.cropped.split(separator: " ")
-        guard strArr.count == 3 else { return }
-        
-        var list: [Double] = []
-        strArr.forEach { (n: Substring) in
-            let value = Double(n.replacingOccurrences(of: ",", with: ".")) ?? 0
-            list.append(value)
-        }
-        guard list.count == 3 else { return }
-        
-        self.load.load1 = list[0]
-        self.load.load5 = list[1]
-        self.load.load15 = list[2]
-        
-        self.callback(self.load)
+        var values = [Double](repeating: 0, count: 3)
+        guard getloadavg(&values, 3) == 3 else { self.callback(nil); return }
+        self.callback(CPU_AverageLoad(load1: values[0], load5: values[1], load15: values[2]))
     }
 }
