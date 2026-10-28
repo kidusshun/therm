@@ -2,6 +2,8 @@
 
 This checks the retained native interface after the monitoring migration. The new visual design starts in Phase 7. The user performs this checklist because Computer Use cannot inspect this Mac. Record actual observations; leave any untested item pending.
 
+The user requested completing these checks before starting Phase 7. Run UI1–UI7 below and report pass, fail or not exercised for each; review any failure or unexercised case before closing acceptance. UI8 has already passed.
+
 Perform these interactions outside an agreed idle-capture window. A later manual cycle on 2026-10-28 completed actual system sleep and passed the lifecycle/provider recovery check. User-supplied before/after screenshots confirm a post-wake menu-bar refresh. The user subsequently confirmed that the CPU/process values continue updating in the popup after wake, completing UI8. UI1–UI7 remain unreported.
 
 ## Open the correct build
