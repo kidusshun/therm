@@ -1,7 +1,7 @@
 # Therm implementation plan for the Stats fork
 
 Created: 2026-10-26  
-Status: Phases 3–6 are implemented and code-reviewed: Phases 3, 5 and 6 approved after two scoped Sol rounds each; Phase 4 approved in one round. Physical and native visual acceptance remains partial: deliberate idle, independent processor-location comparison, actual OS sleep/wake and native UI checks are pending. Charging capture passed. See [hardware validation](docs/HARDWARE_VALIDATION_M4_PRO.md) and [sampling validation](docs/SAMPLING_COORDINATOR.md).
+Status: Phases 3–6 are implemented and code-reviewed: Phases 3, 5 and 6 approved after two scoped Sol rounds each; Phase 4 approved in one round. Deliberate idle, charging and real OS sleep/wake provider integration have passed. Acceptance remains partial: independent physical sensor-location confirmation and manual native UI results are pending. See [hardware validation](docs/HARDWARE_VALIDATION_M4_PRO.md) and [sampling validation](docs/SAMPLING_COORDINATOR.md).
 Specification: [Therm PRD](docs/THERM_PRD.md), copied from the agreed Therm specification on this date.  
 Fork: https://github.com/kidusshun/therm  
 Upstream baseline: `exelban/stats` at `5cf09a8cb0561ff24c28be4e5374d579d0601818` (`v3.0.23`).
@@ -73,7 +73,7 @@ Phase 1 has been implemented and verified with unsigned arm64 builds, artifact c
 - [x] Represent unsupported, denied, stale, and failed reads explicitly. Never convert an unavailable reading to zero or silently keep an old value looking current.
 - [x] Establish whether unprivileged access is sufficient. If access requires a helper, document the evidence and implement a minimal read-only authenticated interface only for the missing measurements. Registration requires explicit approval; denial must leave ordinary monitoring usable.
 
-Implementation verified by build and tests; active charging captured after the user connected power. Deliberate-idle and independent processor-location comparison remain pending. See [hardware note](docs/HARDWARE_VALIDATION_M4_PRO.md).
+Implementation verified by build and tests; charging and deliberate user-idle captures are recorded. The independent reference matches all 21 available mapped keys at the value/decoder level; physical location labels remain inferred. See [hardware note](docs/HARDWARE_VALIDATION_M4_PRO.md).
 
 **Complete when:** genuine CPU/GPU zone readings are demonstrated and their limitations documented, with fan RPM validated where available. If genuine processor readings remain inaccessible, report a feasibility blocker before investing in live dashboard polish. UI design with mock data may proceed independently.
 
@@ -119,7 +119,7 @@ Implementation and actual-host observations: [native provider validation](docs/N
 - [x] Use monotonic elapsed time for rates, utilization, and alert durations, and wall time for persisted history.
 - [x] Establish baselines on first reads and after wake, counter decreases, reconnection, or interface replacement. Pause polling during sleep; never report invented spikes during recovery.
 
-Implementation: [single coordinator, lifecycle and retained-consumer migration](docs/SAMPLING_COORDINATOR.md). Production module constructors no longer instantiate legacy readers. Thirty-two package tests, the app build, artifact checks, fourteen thermal regressions, six presentation regressions and bounded native probes pass. Scoped review approved in two Sol rounds after fixing separate-widget unavailable masks and combined-popover snapshot replay; the interface-selector nit is deferred to settings work. Duration/history/alert consumers remain later steps, with their monotonic/wall-time inputs provided here. Actual OS sleep/wake and native visual acceptance remain unverified separately.
+Implementation: [single coordinator, lifecycle and retained-consumer migration](docs/SAMPLING_COORDINATOR.md). Production module constructors no longer instantiate legacy readers. Thirty-two package tests, the app build, artifact checks, fourteen thermal regressions, six presentation regressions and bounded native probes pass. Scoped review approved in two Sol rounds after fixing separate-widget unavailable masks and combined-popover snapshot replay; the interface-selector nit is deferred to settings work. Duration/history/alert consumers remain later steps, with their monotonic/wall-time inputs provided here. A completed OS sleep/wake cycle now verifies provider gap/reset/recovery through the production lifecycle-method harness; manual production-app visual acceptance remains pending.
 
 **Complete when:** changing UI visibility or sampling preferences creates no duplicate timers, and sleep/wake or interface changes produce correct gaps and new baselines.
 

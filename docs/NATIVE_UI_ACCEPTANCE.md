@@ -2,7 +2,7 @@
 
 This checks the retained native interface after the monitoring migration. The new visual design starts in Phase 7. The user performs this checklist because Computer Use cannot inspect this Mac. Record actual observations; leave any untested item pending.
 
-Perform these interactions outside an agreed idle-capture window. The earlier sleep request did not complete a full system sleep; leave UI8 pending until another coordinated cycle is performed.
+Perform these interactions outside an agreed idle-capture window. A later manual cycle on 2026-10-28 completed actual system sleep and passed the lifecycle/provider recovery check. UI8 still requires the user’s visible-app observations; automated sampling logs do not supply that visual result.
 
 ## Open the correct build
 

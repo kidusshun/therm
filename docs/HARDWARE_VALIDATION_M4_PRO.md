@@ -13,7 +13,7 @@ The initial captures were on battery. After the user connected power, a ten-fram
 
 A second thirty-frame capture (`2026-10-27T05:03:58Z` to `05:04:30Z`) confirmed the transition to active charging: ten frames on external power without charging, followed by twenty with both flags true (`05:04:09Z` to `05:04:30Z`). During those charging frames, eligible CPU zones read 47.76–50.35°C, mapped GPU zones 40.64–49.18°C, battery sensors 27.3–28.2°C, and both fans 0 RPM. `TB1T` matched the HID battery reading in every charging frame. Capture: `/tmp/therm-phase3-first-probe/external-power.jsonl`. This demonstrates continued read-only access while charging; it does not establish charging as the cause of a temperature change.
 
-A deliberately idle session and independent same-location CPU/GPU comparison remain pending. Ordinary development was observed during a local Xcode build; no artificial stress workload or paid compute was started. These limitations prevent claiming full Phase 3 hardware acceptance; the implementation can be reviewed independently before the requested data-layer phases.
+Deliberate user-idle validation is recorded in the 2026-10-28 follow-up below. Independent physical CPU/GPU location confirmation remains pending. Ordinary development was observed during a local Xcode build; no artificial stress workload or paid compute was started. These limitations prevent claiming full Phase 3 hardware acceptance; the implementation can be reviewed independently before the requested data-layer phases.
 
 On 2026-10-27 the user deferred the deliberate-idle check and enabling native Computer Use permissions, and confirmed that no trusted CPU/GPU temperature reference is available on this Mac. These checks remain pending; they were not waived or replaced by mock/state tests.
 
@@ -81,7 +81,9 @@ The reference's `smc_dump.txt` contains raw bytes, types and decoded values. A d
 
 A 30-frame capture at `2026-10-28T04:03:23Z`–`04:03:55Z` followed a two-minute settling timer. However, the user subsequently clarified they were working during the run. It is classified as active-use/background-work evidence and **does not satisfy deliberate-idle acceptance**. Aggregate native CPU observations averaged 20.02% across the run. Eligible CPU zones were 47.29–50.12°C, GPU zones 40.51–50.44°C, battery zones 30.40–30.50°C and both fans 0 RPM. No unavailable performance-zone value was promoted to a default reading.
 
-The user requested an explicit readiness check before any further idle window. Idle and completed-system-sleep checks await that reply. Native appearance and interaction checks are delegated to the user in [the manual checklist](NATIVE_UI_ACCEPTANCE.md); no Computer Use permission change is needed for the user to perform them.
+The user then explicitly selected “Ready for idle and sleep/wake.” A fresh 120-second settling window began at `05:12:46Z`, followed by 30 sensor frames at `05:14:47Z`–`05:15:19Z`. This capture satisfies the deliberate user-idle condition: normal background apps were retained, with observed aggregate CPU averaging 10.02% (median 9.03%, range 6.60–20.93%). Eligible CPU zones read 40.84–42.17°C; both fans stayed at 0 RPM. Results are in `build/acceptance/2026-10-28/ready-idle-051246Z/`. This is an observed user-idle baseline, not a zero-load or safety claim. The earlier active-use capture remains labelled active-use.
+
+A later manual sleep/wake cycle completed successfully; see [sampling evidence](SAMPLING_COORDINATOR.md). Native appearance and interaction checks are delegated to the user in [the manual checklist](NATIVE_UI_ACCEPTANCE.md); no Computer Use permission change is needed for the user to perform them. Physical sensor-location labels remain inferred, and user UI results are still pending.
 
 ## Review
 
