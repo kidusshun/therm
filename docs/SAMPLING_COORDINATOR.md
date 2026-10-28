@@ -45,6 +45,14 @@ The final native schedule capture spans `2026-10-27T10:27:20Z`–`10:28:16Z`, 56
 
 The suspended interval began at offset 47.718 and ended at 49.851 seconds, with no acquisitions in that gap. Resume first produced missing CPU/process/disk-rate baselines and missing combined network rates; subsequent fast data arrived at 51.968 and process data at 55.160. Stop invalidated the values again. The profile transition contained no stale-data gap and no back-to-back CPU reads. This was active-work validation, not deliberate idle, actual OS sleep, a performance benchmark or the release soak.
 
+## Native acceptance follow-up, 2026-10-28
+
+The user resumed physical validation and elected to perform native UI inspection manually. See [the user checklist](NATIVE_UI_ACCEPTANCE.md). The production Therm process was launched for that inspection and left open. A debugger could not attach (`attached to process, but could not pause execution; attach failed`), so no internal production-app trace is claimed.
+
+A headless harness compiled the production `synchronizeMonitoring`, `monitoringWillSleep`, `monitoringDidWake` methods and their native workspace registrations verbatim, with the real collector/store/providers, normal closed-popover settings and no pause. The authorized `pmset sleepnow` attempt at `04:10:20Z` produced workspace sleep/wake notifications 2.768 seconds apart. The harness published missing values at the gap, acquired no available measurements inside it, established missing CPU/process/disk and combined-network rate baselines on resume, then recovered fast values at approximately two-second intervals and processes after five seconds. The probe was stopped after capture; no probe was left polling.
+
+This is **partial event-integration evidence, not completed OS sleep acceptance**. `pmset -g log` reported zero completed Sleep/Wakes since boot; both `kern.sleeptime` and `kern.waketime` were zero. A notification pair alone is insufficient. The user was working and requested explicit readiness before any further idle or sleep attempt. Captures are in `build/acceptance/2026-10-28/`; another coordinated full sleep/wake cycle and the user's visible-app observations remain pending.
+
 ## Scoped review
 
 The first GPT-6.1 Sol xhigh full-access round requested two in-scope freshness fixes. S1 now covers the actual separate status-item widget views, including inactive alternatives, with compact unavailable masks. S2 replays effective snapshots to enabled modules when the combined popover opens, without acquiring data or renewing timestamps. Round 2 approved snapshot `e8a94c4b63d9fe2cf6f093b8bf3179ae1a4dcd44`, resolved both findings and found no new in-scope bugs. S3, the inactive local-interface preference, was a nit and remains declined and deferred to later settings work: this phase's retained network presentation deliberately uses aggregate active-interface rates.

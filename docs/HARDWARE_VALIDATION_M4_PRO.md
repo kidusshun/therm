@@ -73,6 +73,16 @@ Unsigned arm64 Debug build and artifact checks passed after the review fixes. Mo
 
 Native visual verification is blocked: Computer Use returned `Sky Computer Use native pipe startup failed`. T3 Device supports iOS/Android, not this native macOS app; no attached sidebar preview or screenshots are claimed.
 
+## Follow-up evidence, 2026-10-28
+
+The user installed Macs Fan Control 1.5.22 and supplied `MacBookPro21,2_tech_info.zip`. The original Desktop path was protected by macOS; the user moved the archive into `build/acceptance/2026-10-28/`. No fan controls were changed. The reference screenshot shows the Automatic preset and both fans on Auto at 0 RPM.
+
+The reference's `smc_dump.txt` contains raw bytes, types and decoded values. A disposable validation copy of the exact production `SMC.decodeValue` method (visibility opened for the harness only) decoded the same captured bytes for all 21 available catalog keys: nine mapped CPU-zone keys, eight GPU-zone keys, two battery keys and two fan keys. Maximum absolute disagreement with the reference's six-decimal values was `0.000000487061`, consistent with export rounding. The CPU default still admits only `Te05` and `Te0S`; performance-zone eligibility was not changed. This independently checks same-key values and units without pretending that two different sampling times are simultaneous. It does not independently establish physical core/zone locations: the reference's sensor-label mapping is encoded, and its screenshot truncates the labels and omits the GPU list. Source bytes, the comparison program and results remain in the ignored acceptance folder; the commercial app's raw diagnostic archive is not committed.
+
+A 30-frame capture at `2026-10-28T04:03:23Z`–`04:03:55Z` followed a two-minute settling timer. However, the user subsequently clarified they were working during the run. It is classified as active-use/background-work evidence and **does not satisfy deliberate-idle acceptance**. Aggregate native CPU observations averaged 20.02% across the run. Eligible CPU zones were 47.29–50.12°C, GPU zones 40.51–50.44°C, battery zones 30.40–30.50°C and both fans 0 RPM. No unavailable performance-zone value was promoted to a default reading.
+
+The user requested an explicit readiness check before any further idle window. Idle and completed-system-sleep checks await that reply. Native appearance and interaction checks are delegated to the user in [the manual checklist](NATIVE_UI_ACCEPTANCE.md); no Computer Use permission change is needed for the user to perform them.
+
 ## Review
 
 Phase 3 review base: `d3d40a31faacc0a4fc56739d0e7ce925ed6580e4` (the clean phase-start commit). The user requested per-phase reviews, so previously approved Phases 1–2 and future Phases 4–6 are excluded. Full scope is this base to the current Phase 3 files, including new probe/model/test sources.
