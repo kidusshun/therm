@@ -302,7 +302,7 @@ internal class Preview: PreviewWrapper {
     internal func capacityCallback(_ value: Disks) {
         DispatchQueue.main.async(execute: {
             if (self.window?.isVisible ?? false) || !self.initialized {
-                if let main = self.main, let update = value.first(where: { $0.uuid == main.id }) {
+                if let update = value.first(where: { $0.root }) {
                     let free = update.free
                     let used = update.size - free
                     self.usedField?.stringValue = DiskSize(used).getReadableMemory()
@@ -320,7 +320,7 @@ internal class Preview: PreviewWrapper {
                     self.writableValueField?.stringValue = localizedString(update.writable ? "Yes" : "No")
                 }
                 
-                let drives = value.filter(where: { $0.uuid != self.main?.id })
+                let drives = value.filter(where: { !$0.root })
                 
                 if drives.isEmpty {
                     self.allDisks?.isHidden = true
@@ -449,7 +449,7 @@ internal class Preview: PreviewWrapper {
     }
     
     internal func activityCallback(_ value: Disks) {
-        guard let main = self.main, let update = value.first(where: { $0.uuid == main.id }) else {
+        guard let update = value.first(where: { $0.root }) else {
             return
         }
         let read = update.activity.read
