@@ -1,0 +1,119 @@
+import AppKit
+import SwiftUI
+import ThermMonitoring
+import ThermUI
+
+/// Mock situations each style must survive. No sensor is read here.
+enum Situation: String, CaseIterable {
+    case normal, busy, serious, charging, denied, missingTemperature, longNames, emptyHistory, stale
+
+    var explanation: String {
+        switch self {
+        case .busy, .longNames: "CPU load has stayed high. Xcode and Safari are the busiest apps."
+        case .serious: "CPU load has stayed high, and macOS reports serious thermal pressure."
+        case .charging: "Charging may be adding warmth. CPU load is low."
+        case .denied: "Therm can’t see which apps are busy."
+        case .missingTemperature: "CPU load is low. The CPU temperature isn’t available."
+        case .stale: "Waiting for fresh readings."
+        default: "Nothing unusual. CPU load is low."
+        }
+    }
+
+    @MainActor func model() -> SummaryModel {
+        let now = MockSnapshots.referenceTime
+        let hot = self == .busy || self == .serious || self == .longNames
+        let sampled = self == .stale ? SampleTime(date: now.date.addingTimeInterval(-120), uptime: now.uptime - 120) : now
+        func reading<T>(_ value: T, _ age: TimeInterval = 90) -> MetricReading<T> { .init(value, at: sampled, source: .mock, maximumAge: age) }
+        func sensor(_ key: String, _ location: SensorLocation, _ value: Double) -> SensorReading {
+            .init(id: key, label: key, location: location, locationConfidence: "mock", unit: location == .fan ? .rpm : .celsius,
+                  useForDefaultCPU: location == .cpuZone, measurement: reading(value))
+        }
+        let names = self == .longNames
+            ? ["com.apple.WebKit.WebContent.Development.SafariTechnologyPreview", "Adobe Media Encoder 2026 Render Helper (Background)", "WindowServer", "Google Chrome Helper (Renderer)", "kernel_task"]
+            : ["Xcode", "Safari", "WindowServer", "Spotify", "Terminal"]
+        let shares: [Double] = hot ? [412, 128, 46, 12, 7] : [18, 9, 6, 3, 1]
+        let cores: [Double] = hot ? [64, 71, 58, 77, 98, 100, 92, 96, 88, 99, 73, 81] : [22, 31, 14, 9, 6, 18, 3, 2, 11, 4, 1, 0]
+        let load = cores.reduce(0, +) / Double(cores.count)
+        let cpuTemperature = self == .serious ? 97.0 : hot ? 84.0 : 47.0
+        let gib = 1_073_741_824.0
+        let rates = ByteRates(readBytesPerSecond: hot ? 38_400_000 : 48_000, writeBytesPerSecond: hot ? 12_100_000 : 9_000)
+        var updates: [MetricUpdate] = [
+            .cpu(reading(.init(overallPercent: load, perCorePercent: cores, systemPercent: load * 0.2, userPercent: load * 0.8,
+                               idlePercent: 100 - load, loadAverages: [3.1, 2.8, 2.4], uptimeSeconds: 270_000))),
+            .memory(reading(.init(totalBytes: UInt64(24 * gib), usedBytes: UInt64((hot ? 19.6 : 14.2) * gib), activeBytes: 0, inactiveBytes: 0,
+                                  wiredBytes: 0, compressedBytes: 0, cachedBytes: 0, appBytes: 0, swap: nil, swapAvailability: .missing,
+                                  pressure: .normal, pressureAvailability: .available))),
+            .battery(reading(.init(chargePercent: self == .charging ? 58 : 76, state: self == .charging ? .charging : .discharging,
+                                   powerSource: self == .charging ? .external : .battery, temperatureCelsius: self == .charging ? 35 : 30,
+                                   remainingSeconds: self == .charging ? nil : 15_600))),
+            .network(reading(.init(interfaces: [], combinedRates: rates, combinedAvailability: .available))),
+            .diskIO(reading(rates)), .diskCapacity(reading(.init(totalBytes: UInt64(494 * gib), availableBytes: UInt64(183 * gib)))),
+            .thermalState(reading(self == .serious ? .serious : hot ? .fair : .nominal))
+        ]
+        updates.append(self == .denied ? .unavailable(.processes, status: .denied, at: now)
+            : .processes(reading(.init(entries: zip(names, shares).enumerated().map {
+                .init(id: .init(pid: Int32($0.offset + 100), startTime: 1), name: $0.element.0, cpuPercent: $0.element.1)
+            }, deniedCount: 0, disappearedCount: 0))))
+        if self == .denied { updates.append(.unavailable(.sensors, status: .denied, at: now)) } else {
+            var sensors = [sensor("gpu", .gpuZone, hot ? 68 : 41), sensor("battery", .battery, 30), sensor("fan1", .fan, hot ? 3_480 : 0), sensor("fan2", .fan, hot ? 3_610 : 0)]
+            if self != .missingTemperature { sensors.append(sensor("cpu", .cpuZone, cpuTemperature)) }
+            updates.append(.sensors(reading(sensors)))
+        }
+        var recent = RecentHistory()
+        if self != .emptyHistory {
+            for step in 0...300 {
+                let fraction = Double(step) / 300
+                let wobble = sin(Double(step) * 0.31) * 1.6 + sin(Double(step) * 0.083) * 2.4 + cos(Double(step) * 0.97) * 0.8
+                let rise = hot ? 1 / (1 + exp(-(fraction - 0.45) * 16)) : 0
+                let time = SampleTime(date: now.date.addingTimeInterval(fraction * 900 - 900), uptime: now.uptime + fraction * 900 - 900)
+                var values: [HistoryMetric: Double] = [.cpuLoad: min(100, max(1, hot ? 14 + rise * (load - 14) + wobble * 2.2 : load + wobble * 1.6 + (step % 97 < 5 ? 24 : 0)))]
+                if self != .missingTemperature, self != .denied {
+                    values[.cpuTemperature] = hot ? 49 + rise * (cpuTemperature - 49) + wobble * (1 - fraction * 0.8) : cpuTemperature + wobble * (1 - fraction) * 1.3
+                }
+                recent.append(.init(time: time, values: values))
+            }
+        }
+        return SummaryModel(snapshot: .init(at: now, updates: updates), recent: recent, explanation: explanation,
+                            activeIncidents: self == .serious ? ["Serious thermal pressure for 2 minutes"] : [], unit: .celsius, at: now.uptime)
+    }
+}
+
+@main @MainActor struct ThermGallery {
+    static func main() throws {
+        let output = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "build/gallery")
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        for style in InterfaceStyle.allCases {
+            for situation in Situation.allCases {
+                for dark in [false, true] {
+                    let name = "\(style.rawValue)-\(situation.rawValue)-\(dark ? "dark" : "light").png"
+                    try render(SummaryView(style: style, model: situation.model()), dark: dark).write(to: output.appending(path: name))
+                }
+            }
+        }
+        print("Rendered \(InterfaceStyle.allCases.count * Situation.allCases.count * 2) images to \(output.path)")
+    }
+
+    static func render(_ view: some View, dark: Bool) throws -> Data {
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
+        NSApp.appearance = appearance
+        let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, dark ? .dark : .light))
+        let window = NSWindow(contentRect: .init(origin: .init(x: -9_000, y: -9_000), size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = appearance
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        window.setContentSize(host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        let size = host.bounds.size
+        guard let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
+                                           samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { throw CocoaError(.fileWriteUnknown) }
+        image.size = size
+        host.cacheDisplay(in: host.bounds, to: image)
+        guard let data = image.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        window.close()
+        return data
+    }
+}

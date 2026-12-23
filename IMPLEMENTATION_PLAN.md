@@ -127,11 +127,13 @@ Implementation: [single coordinator, lifecycle and retained-consumer migration](
 
 **Start in:** new SwiftUI presentation files hosted by the existing macOS app; use `Stats/Views/CombinedView.swift`, `Stats/Views/Dashboard.swift`, and existing popups as behavior references.
 
-- [ ] Define a compact temperature-first summary, expanded metric details, history views, and settings. Replace the existing information hierarchy and visual components rather than retaining the old module layouts.
-- [ ] Make the summary show CPU hottest-zone temperature, CPU utilization, macOS thermal state, the five top consumers, and one concise explanation. Put secondary counters behind detail navigation.
-- [ ] Establish typography, spacing, chart styles, accessible status colors, native materials, and system light/dark behavior. Use sentence-case labels; do not add all-uppercase eyebrow elements.
-- [ ] Exercise mock states for healthy readings, high load, charging, denied access, missing temperature, long process names, empty history, and stale sensors.
-- [ ] Open the supported shared T3 preview for design review and record its actual attachment status. Capture screenshots and relevant navigation/keyboard interactions; distinguish design mockups from native runtime verification.
+- [x] Define a compact temperature-first summary, expanded metric details, history views, and settings. Replace the existing information hierarchy and visual components rather than retaining the old module layouts.
+- [x] Make the summary show CPU hottest-zone temperature, CPU utilization, macOS thermal state, the five top consumers, and one concise explanation. Put secondary counters behind detail navigation.
+- [x] Establish typography, spacing, chart styles, accessible status colors, native materials, and system light/dark behavior. Use sentence-case labels; do not add all-uppercase eyebrow elements.
+- [x] Exercise mock states for healthy readings, high load, charging, denied access, missing temperature, long process names, empty history, and stale sensors.
+- [x] Open the supported shared T3 preview for design review and record its actual attachment status. Capture screenshots and relevant navigation/keyboard interactions; distinguish design mockups from native runtime verification.
+
+Implementation: ten complete interface styles over one shared `SummaryModel`; see [interface styles](docs/INTERFACE_STYLES.md). The user reviews them after the remaining steps and picks one.
 
 **Complete when:** the new visual direction covers normal and failure states and can be implemented without relying on the old Stats UI components. This step can start with mocks after Step 2; live integration depends on Steps 3–6.
 

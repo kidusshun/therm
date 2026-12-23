@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .library(name: "ThermMonitoring", targets: ["ThermMonitoring"]),
+        .library(name: "ThermUI", targets: ["ThermUI"]),
     ],
     targets: [
         // Reuse the exact validated SMC sources, with all hardware writes compiled out.
@@ -17,6 +18,10 @@ let package = Package(
         ),
         .target(name: "ThermMonitoring", dependencies: ["ThermSMC"]),
         .testTarget(name: "ThermMonitoringTests", dependencies: ["ThermMonitoring"]),
+        .target(name: "ThermUI", dependencies: ["ThermMonitoring"]),
+        .testTarget(name: "ThermUITests", dependencies: ["ThermUI"]),
+        // Renders every interface style from mock data to PNG files. Not part of the app.
+        .executableTarget(name: "ThermGallery", dependencies: ["ThermUI"]),
         .executableTarget(
             name: "ThermSnapshotProbe",
             dependencies: [ "ThermMonitoring" ]

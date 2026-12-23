@@ -1,11 +1,21 @@
 import Foundation
 
 public enum SamplingProfile: String, Codable, Sendable { case normal, batterySaver }
-public enum TemperatureUnit: String, Codable, Sendable { case celsius, fahrenheit }
+public enum TemperatureUnit: String, Codable, CaseIterable, Sendable {
+    case system, celsius, fahrenheit
+
+    public var usesFahrenheit: Bool {
+        switch self {
+        case .system: UnitTemperature(forLocale: .current) == .fahrenheit
+        case .celsius: false
+        case .fahrenheit: true
+        }
+    }
+}
 public enum MenuBarMetric: String, Codable, Sendable { case cpuTemperature, cpuUsage, memory, network }
 public struct MonitoringPreferences: Codable, Equatable, Sendable {
     public var samplingProfile: SamplingProfile = .normal
-    public var temperatureUnit: TemperatureUnit = .celsius
+    public var temperatureUnit: TemperatureUnit = .system
     public var menuBarMetrics: [MenuBarMetric] = [.cpuTemperature, .cpuUsage]
     public var notificationsEnabled = false
     public var loginStartupEnabled = false

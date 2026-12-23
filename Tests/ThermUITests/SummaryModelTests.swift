@@ -1,0 +1,78 @@
+import Foundation
+import Testing
+@testable import ThermMonitoring
+@testable import ThermUI
+
+@Suite struct SummaryModelTests {
+    let now = MockSnapshots.referenceTime
+
+    func model(_ scenario: MockScenario, recent: RecentHistory = .init(), unit: TemperatureUnit = .celsius) -> SummaryModel {
+        SummaryModel(snapshot: MockSnapshots.make(scenario), recent: recent, explanation: "", unit: unit, at: now.uptime)
+    }
+
+    @Test func missingTemperatureIsADashWithAReasonAndNeverAnotherSensor() {
+        for (scenario, reason) in [(MockScenario.missingSensors, "Not supported on this Mac"), (.deniedAccess, "Access denied")] {
+            let model = model(scenario)
+            #expect(model.cpuTemperature.text == "—")
+            #expect(model.cpuTemperature.value == nil)
+            #expect(model.cpuTemperature.note == reason)
+            #expect(model.cpuTemperature.spoken == reason)
+        }
+        #expect(model(.missingSensors).batteryTemperature.text == "28°")
+    }
+
+    @Test func staleReadingsShowNoOldNumbers() {
+        let model = model(.staleData)
+        for reading in [model.cpuTemperature, model.cpuLoad, model.memory, model.battery, model.networkDown, model.diskRead] {
+            #expect(reading.text == "—")
+            #expect(reading.note == "Out of date")
+        }
+        #expect(model.processes.isEmpty)
+        #expect(model.thermalText == "Unknown")
+    }
+
+    @Test func deniedProcessesSayWhatWasDenied() {
+        #expect(model(.deniedAccess).processNote == "App activity: access denied")
+    }
+
+    @Test func processBarsScaleToOneCoreOrTheBusiestApp() {
+        #expect(model(.idle).processes.first?.share == 0.03)
+        #expect(model(.elevatedLoad).processes.first?.share == 1)
+        #expect(model(.elevatedLoad).processes.first?.text == "140%")
+    }
+
+    @Test func unitsConvertValuesAndTrends() {
+        var recent = RecentHistory()
+        recent.append(.init(time: now, values: [.cpuTemperature: 100]))
+        let model = model(.idle, recent: recent, unit: .fahrenheit)
+        #expect(model.cpuTemperature.text == "108°")
+        #expect(model.trend.last?.temperature == 212)
+        #expect(model.peakTemperature.text == "212°")
+    }
+
+    @Test func pausesBreakTheTrend() {
+        var recent = RecentHistory()
+        for offset in [0.0, 2, 4, 300, 302] {
+            recent.append(.init(time: .init(date: now.date.addingTimeInterval(offset), uptime: now.uptime + offset), values: [.cpuLoad: 10]))
+        }
+        #expect(model(.idle, recent: recent).trend.map { $0.load == nil } == [false, false, false, true, false, false])
+    }
+
+    @Test func recentHistoryIsBoundedAndMergesOneTick() {
+        var recent = RecentHistory()
+        for second in 0..<2_000 {
+            recent.append(.init(time: .init(date: now.date, uptime: Double(second)), values: [.cpuLoad: 1]))
+            recent.append(.init(time: .init(date: now.date, uptime: Double(second) + 0.2), values: [.memoryUsed: 2]))
+        }
+        #expect(recent.samples.count <= 901)
+        #expect(recent.samples.last?.values == [.cpuLoad: 1, .memoryUsed: 2])
+        #expect(recent.samples.first!.time.uptime >= 1_099)
+    }
+
+    @Test func formatting() {
+        #expect(Format.bytes(24 * 1_073_741_824) == "24 GB")
+        #expect(Format.rate(100) == "0 KB/s")
+        #expect(Format.rate(nil) == "—")
+        #expect(Format.duration(7_260) == "2 hr 1 min")
+    }
+}
