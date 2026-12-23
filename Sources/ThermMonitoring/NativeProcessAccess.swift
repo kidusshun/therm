@@ -62,7 +62,17 @@ public enum NativeProcessAccess {
         let count = bytes.withUnsafeMutableBytes { proc_name(pid, $0.baseAddress, UInt32($0.count)) }
         guard count > 0 else { return "Process \(pid)" }
         let value = String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
-        return value.isEmpty ? "Process \(pid)" : value
+        guard !value.isEmpty else { return "Process \(pid)" }
+        // proc_name cuts long names short. The file name completes them; the rest of the path is dropped here.
+        if value.utf8.count >= 31, let full = executableName(pid), full.hasPrefix(value) { return full }
+        return value
+    }
+
+    private static func executableName(_ pid: Int32) -> String? {
+        var bytes = [UInt8](repeating: 0, count: Int(4 * MAXPATHLEN))
+        let count = bytes.withUnsafeMutableBytes { proc_pidpath(pid, $0.baseAddress, UInt32($0.count)) }
+        guard count > 0 else { return nil }
+        return String(decoding: bytes.prefix(Int(count)), as: UTF8.self).split(separator: "/").last.map(String.init)
     }
 
     private static func usage(_ pid: Int32) -> rusage_info_v4? {

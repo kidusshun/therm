@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Rounded tiles on the system material.
+/// Rounded tiles, close to Control Center.
 struct QuietSummary: View {
     let model: SummaryModel
     let actions: SummaryActions

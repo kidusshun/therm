@@ -12,7 +12,7 @@ public enum TemperatureUnit: String, Codable, CaseIterable, Sendable {
         }
     }
 }
-public enum MenuBarMetric: String, Codable, Sendable { case cpuTemperature, cpuUsage, memory, network }
+public enum MenuBarMetric: String, Codable, CaseIterable, Sendable { case cpuTemperature, cpuUsage, memory, network }
 public struct MonitoringPreferences: Codable, Equatable, Sendable {
     public var samplingProfile: SamplingProfile = .normal
     public var temperatureUnit: TemperatureUnit = .system

@@ -141,11 +141,11 @@ Implementation: ten complete interface styles over one shared `SummaryModel`; se
 
 **Start in:** `Stats/AppDelegate.swift`, `Stats/Views/CombinedView.swift`, new SwiftUI views, and the snapshot presentation adapter.
 
-- [ ] Host one combined menu-bar item showing CPU hottest-zone temperature plus overall CPU utilization. Render `—` for unavailable temperature without shifting to another sensor type.
-- [ ] Implement the new SwiftUI summary popover and native open/close, keyboard focus, dismissal, settings navigation, and menu-bar anchoring behavior.
-- [ ] Bind live snapshots, top-five processes, thermal state, and provider status. Explain that 100% for one process means one CPU core.
-- [ ] Keep collection running at the correct closed-popover cadence; opening the UI changes the schedule without starting duplicate readers.
-- [ ] Replace the old summary/module popup entry points and remove unreachable UI/resources after the new path is usable.
+- [x] Host one combined menu-bar item showing CPU hottest-zone temperature plus overall CPU utilization. Render `—` for unavailable temperature without shifting to another sensor type.
+- [x] Implement the new SwiftUI summary popover and native open/close, keyboard focus, dismissal, settings navigation, and menu-bar anchoring behavior.
+- [x] Bind live snapshots, top-five processes, thermal state, and provider status. Explain that 100% for one process means one CPU core.
+- [x] Keep collection running at the correct closed-popover cadence; opening the UI changes the schedule without starting duplicate readers.
+- [x] Replace the old summary/module popup entry points and remove unreachable UI/resources after the new path is usable.
 
 **Complete when:** the app has one live summary entry point, handles all mock failure states, and supports keyboard navigation, VoiceOver, reduced motion, and both system appearances.
 

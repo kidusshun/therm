@@ -45,7 +45,7 @@ struct StyleTokens {
     var load: Color
     var design: Font.Design = .default
     var corner: CGFloat = 10
-    /// Nil keeps the system popover material.
+    /// Nil when the style draws its own.
     var background: Color?
     var panel = Color.primary.opacity(0.055)
     var hairline = Color.primary.opacity(0.12)
@@ -54,7 +54,8 @@ struct StyleTokens {
 extension InterfaceStyle {
     var tokens: StyleTokens {
         switch self {
-        case .quiet: .init(temperature: .pair(0xE8590C, 0xE76624), load: .pair(0x257DE0, 0x338CED), corner: 12)
+        case .quiet: .init(temperature: .pair(0xE8590C, 0xE76624), load: .pair(0x257DE0, 0x338CED), corner: 12,
+                           background: .pair(0xF1F1F3, 0x262628))
         case .dial: .init(temperature: .pair(0xD9580F, 0xE76624), load: .pair(0x008F73, 0x00A888), corner: 14,
                           background: .pair(0xECECEA, 0x1B1C1B))
         case .timeline: .init(temperature: .pair(0xD9480F, 0xE76624), load: .pair(0x6A4CE2, 0x9887EF), corner: 8,
@@ -70,7 +71,8 @@ extension InterfaceStyle {
                                background: .pair(0xF3F6F9, 0x14181D))
         case .thermometer: .init(temperature: .pair(0xCF3A2C, 0xE85A48), load: .pair(0x2F76A8, 0x4A93C9), corner: 10,
                                  background: .pair(0xF7F8F8, 0x1A1C1E))
-        case .pocket: .init(temperature: .pair(0xE0531F, 0xE76624), load: .pair(0x3F6BB0, 0x5B8FD6), corner: 7)
+        case .pocket: .init(temperature: .pair(0xE0531F, 0xE76624), load: .pair(0x3F6BB0, 0x5B8FD6), corner: 7,
+                            background: .pair(0xF6F6F7, 0x222224))
         }
     }
 }

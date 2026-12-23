@@ -22,6 +22,8 @@ let package = Package(
         .testTarget(name: "ThermUITests", dependencies: ["ThermUI"]),
         // Renders every interface style from mock data to PNG files. Not part of the app.
         .executableTarget(name: "ThermGallery", dependencies: ["ThermUI"]),
+        // Drives the real controller, menu-bar item and sensors, and records its own windows. Not part of the app.
+        .executableTarget(name: "ThermAcceptance", dependencies: ["ThermUI"]),
         .executableTarget(
             name: "ThermSnapshotProbe",
             dependencies: [ "ThermMonitoring" ]

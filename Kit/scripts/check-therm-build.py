@@ -39,9 +39,8 @@ def verify(app: Path) -> None:
                     f"isolated bundle: {path.relative_to(app)}")
         require("TeamId" not in nested, f"no upstream team metadata: {path.relative_to(app)}")
 
-    expected = {"Kit.framework", "CPU.framework", "GPU.framework", "RAM.framework", "Disk.framework", "Net.framework", "Sensors.framework", "Battery.framework"}
     frameworks = {path.name for path in (app / "Contents/Frameworks").glob("*.framework")}
-    require(frameworks == expected, "only local monitoring frameworks are embedded")
+    require(not frameworks, "no legacy Stats frameworks are embedded")
     for directory in ["PlugIns", "Library", "Helpers"]:
         path = app / "Contents" / directory
         require(not path.exists() or not any(path.rglob("*")), f"no embedded excluded products: {directory}")
@@ -51,9 +50,7 @@ def verify(app: Path) -> None:
     require(read_plist(ROOT / "Stats/Supporting Files/Stats.entitlements") == {}, "no inherited app-group/location entitlements")
 
     import subprocess
-    binaries = [app / "Contents/Frameworks" / name / name.removesuffix(".framework")
-                for name in sorted(frameworks)]
-    binaries.extend(path for path in (app / "Contents/MacOS").iterdir() if path.is_file())
+    binaries = [path for path in (app / "Contents/MacOS").iterdir() if path.is_file()]
     for binary in binaries:
         symbols = subprocess.check_output(["nm", "-j", str(binary)], text=True)
         for excluded in ["SystemStats", "MQTTManager", "SMCHelper", "ConnectivityReader", "Reachability", "setFanSpeed", "setFanMode", "resetFanControl"]:

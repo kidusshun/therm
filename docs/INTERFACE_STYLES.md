@@ -4,7 +4,7 @@ Ten complete looks for the summary panel. All of them render the same `SummaryMo
 
 | Style | Idea | Width |
 | --- | --- | --- |
-| Quiet | Rounded tiles on the system material, close to Control Center | 330 |
+| Quiet | Rounded tiles, close to Control Center | 330 |
 | Dial | One instrument gauge: temperature outside, load inside | 320 |
 | Timeline | The last 15 minutes first, numbers second | 410 |
 | Sentence | Says what is going on in plain words, in a serif face | 350 |

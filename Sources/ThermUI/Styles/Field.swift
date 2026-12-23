@@ -53,7 +53,7 @@ struct FieldSummary: View {
         .padding(20)
         .frame(width: 320)
         .background {
-            LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
         }
     }
 

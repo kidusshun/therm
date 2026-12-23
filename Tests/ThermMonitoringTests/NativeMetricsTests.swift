@@ -127,3 +127,9 @@ private func interface(_ id: String = "1:en0", generation: String = "a", active:
     #expect(ThermalStateProvider.map(.serious) == .serious)
     #expect(ThermalStateProvider.map(.critical) == .critical)
 }
+
+@Test func processNamesCarryNoPathSeparators() throws {
+    let names = try NativeProcessAccess.read().counters.map(\.name)
+    #expect(!names.isEmpty)
+    #expect(!names.contains { $0.hasPrefix("/") })
+}
