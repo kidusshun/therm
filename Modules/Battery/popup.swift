@@ -634,6 +634,10 @@ internal class BatteryStatus: NSStackView {
                 text = localizedString("On hold")
                 color = .systemGray
                 symbol = "powerplug.fill"
+            } else {
+                text = localizedString("Plugged in")
+                color = .systemGray
+                symbol = "powerplug.fill"
             }
         }
         

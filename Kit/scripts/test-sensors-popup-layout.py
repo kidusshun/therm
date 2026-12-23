@@ -54,6 +54,6 @@ with tempfile.TemporaryDirectory(prefix="therm-sensors-layout-") as directory:
     main = Path(directory) / "main.swift"
     main.write_text(source)
     binary = Path(directory) / "tests"
-    subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-F", str(products), "-I", str(products),
+    subprocess.run(["xcrun", "swiftc", "-Xcc", f"-I{ROOT / 'Kit/lldb'}", "-swift-version", "5", "-F", str(products), "-I", str(products),
                     "-framework", "Kit", "-framework", "Sensors", str(main), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], env=dict(os.environ, DYLD_FRAMEWORK_PATH=str(products)), check=True)
