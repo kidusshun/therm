@@ -21,4 +21,4 @@ jobs:
       # Keep this version equal to SWIFTLINT_VERSION in the Makefile.
       - uses: docker://ghcr.io/realm/swiftlint:0.65.1
         with:
-          args: swiftlint lint --reporter github-actions-logging
+          args: --reporter github-actions-logging
