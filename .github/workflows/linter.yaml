@@ -18,4 +18,7 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      - uses: norio-nomura/action-swiftlint@3.2.1
+      # Keep this version equal to SWIFTLINT_VERSION in the Makefile.
+      - uses: docker://ghcr.io/realm/swiftlint:0.65.1
+        with:
+          args: swiftlint lint --reporter github-actions-logging

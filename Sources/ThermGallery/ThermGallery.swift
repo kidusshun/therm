@@ -29,7 +29,8 @@ enum Situation: String, CaseIterable {
                   useForDefaultCPU: location == .cpuZone, measurement: reading(value))
         }
         let names = self == .longNames
-            ? ["com.apple.WebKit.WebContent.Development.SafariTechnologyPreview", "Adobe Media Encoder 2026 Render Helper (Background)", "WindowServer", "Google Chrome Helper (Renderer)", "kernel_task"]
+            ? ["com.apple.WebKit.WebContent.Development.SafariTechnologyPreview", "Adobe Media Encoder 2026 Render Helper (Background)",
+"WindowServer", "Google Chrome Helper (Renderer)", "kernel_task"]
             : ["Xcode", "Safari", "WindowServer", "Spotify", "Terminal"]
         let shares: [Double] = hot ? [412, 128, 46, 12, 7] : [18, 9, 6, 3, 1]
         let cores: [Double] = hot ? [64, 71, 58, 77, 98, 100, 92, 96, 88, 99, 73, 81] : [22, 31, 14, 9, 6, 18, 3, 2, 11, 4, 1, 0]

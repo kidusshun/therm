@@ -2,7 +2,7 @@
 
 APP = Therm
 BUNDLE_ID = com.kidusshun.Therm
-LOCAL_DERIVED_DATA ?= $(CURDIR)/build/local
+LOCAL_DERIVED_DATA ?= $(CURDIR)/build/therm
 LOCAL_XCODE_ARGS = -project Stats.xcodeproj -scheme Therm -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath "$(LOCAL_DERIVED_DATA)" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM=
 
 # Local targets compile and inspect artifacts; they never launch or install the app.
@@ -41,3 +41,22 @@ test-monitoring:
 	swift test
 
 .PHONY: test-monitoring
+
+SWIFTLINT_VERSION = 0.65.1
+
+lint:
+	@test "$$(swiftlint version)" = "$(SWIFTLINT_VERSION)" || echo "warning: CI uses SwiftLint $(SWIFTLINT_VERSION), this is $$(swiftlint version)"
+	swiftlint lint --quiet
+
+i18n:
+	python3 Kit/scripts/i18n.py
+
+# Everything GitHub Actions runs. Run this before every commit.
+check: lint i18n test-monitoring test-smc local-check
+	@echo "All local checks passed."
+
+# Shows the real panel on screen for about a minute, without taking focus.
+acceptance:
+	swift run ThermAcceptance "build/acceptance/$$(date +%F)"
+
+.PHONY: lint i18n check acceptance

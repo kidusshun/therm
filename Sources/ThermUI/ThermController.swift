@@ -10,6 +10,8 @@ public final class ThermController: NSObject, NSPopoverDelegate {
     let collector: MonitoringCollector
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let popover = NSPopover()
+    /// Off only in the acceptance runner, so checks never interrupt whoever is using the Mac.
+    var takesFocus = true
     private var updates: Task<Void, Never>?
     private var lifecycle: Task<Void, Never>?
     private var lifecycleRevision: UInt = 0
@@ -90,7 +92,9 @@ public final class ThermController: NSObject, NSPopoverDelegate {
 
     // MARK: Summary
 
-    public func toggleSummary() { popover.isShown ? popover.performClose(nil) : showSummary() }
+    public func toggleSummary() {
+        if popover.isShown { popover.performClose(nil) } else { showSummary() }
+    }
 
     public func showSummary() {
         guard !popover.isShown, let button = statusItem.button else { return }
@@ -99,9 +103,9 @@ public final class ThermController: NSObject, NSPopoverDelegate {
         let host = NSHostingController(rootView: SummaryPanel(model: model, actions: .init()))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
-        NSApp.activate()
+        if takesFocus { NSApp.activate() }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        host.view.window?.makeKey()
+        if takesFocus { host.view.window?.makeKey() }
     }
 
     public func popoverDidClose(_ notification: Notification) {

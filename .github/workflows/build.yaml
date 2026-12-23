@@ -18,4 +18,5 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      - run: xcodebuild -scheme Stats -destination 'platform=macOS' -configuration Release archive CODE_SIGNING_ALLOWED=NO
+      - run: make test-monitoring
+      - run: make local-check
