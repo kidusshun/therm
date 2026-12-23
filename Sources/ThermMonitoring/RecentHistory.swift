@@ -49,6 +49,16 @@ public struct RecentHistory: Equatable, Sendable {
     public private(set) var samples: [RecentSample] = []
     public init() {}
 
+    /// Fills the trend from stored history at launch. Stored values keep their own times and never become current readings.
+    public mutating func seed(_ series: [HistoryMetric: [HistoryPoint]], now: SampleTime) {
+        guard samples.isEmpty else { return }
+        var byDate: [Date: [HistoryMetric: Double]] = [:]
+        for (metric, points) in series { for point in points { byDate[point.date, default: [:]][metric] = point.average } }
+        samples = byDate.filter { $0.key <= now.date && now.date.timeIntervalSince($0.key) <= Self.span }
+            .sorted { $0.key < $1.key }
+            .map { .init(time: .init(date: $0.key, uptime: now.uptime - now.date.timeIntervalSince($0.key)), values: $0.value) }
+    }
+
     /// Several providers publish within one tick, so samples closer than a second replace each other.
     public mutating func append(_ sample: RecentSample) {
         if let last = samples.last, sample.time.uptime - last.time.uptime < 0.9 {

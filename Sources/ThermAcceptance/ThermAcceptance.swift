@@ -9,7 +9,7 @@ import SwiftUI
     let output = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "build/acceptance/run")
     var failures = 0
     lazy var defaults = UserDefaults(suiteName: Self.suite)!
-    lazy var controller = ThermController(model: AppModel(defaults: defaults))
+    lazy var controller = ThermController(model: AppModel(defaults: defaults, historyURL: output.appending(path: "history.sqlite")))
 
     static func main() {
         let app = NSApplication.shared
@@ -45,6 +45,7 @@ import SwiftUI
 
     func run() async throws {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: output.appending(path: "history.sqlite"))
         controller.start()
         try await wait(4)
         let button = controller.statusItem.button!
@@ -80,5 +81,12 @@ import SwiftUI
         }
         controller.popover.performClose(nil)
         try await wait(1)
+
+        let recorder = controller.model.history
+        await recorder.flush()
+        let stored = try await recorder.store.points(HistoryMetric.cpuTemperature.key, range: .quarterHour)
+        check(stored.count >= 3, "history stored \(stored.count) temperature buckets")
+        check(try await recorder.store.moment(at: Date().addingTimeInterval(-10))?.apps.count == 5, "history stored the five busiest apps")
+        check(controller.model.historyProblem == nil, "history opened cleanly")
     }
 }

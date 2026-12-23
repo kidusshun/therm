@@ -153,11 +153,11 @@ Implementation: ten complete interface styles over one shared `SummaryModel`; se
 
 **Start in:** `Kit/plugins/DB.swift`, the independent snapshot stream, and a dedicated Therm storage component.
 
-- [ ] Keep Therm data separate from Stats' LevelDB files. Implement a versioned SQLite schema for ten-second numerical average/minimum/maximum aggregates, sensor identifiers, thermal state, and top-five process names/CPU values.
-- [ ] Keep recent detailed readings in a bounded memory buffer and batch database writes off the UI thread. Do not persist arguments, executable paths, window titles, or network destinations.
-- [ ] Retain up to 24 hours and enforce a total history budget of 50 MiB, including relevant SQLite sidecar files. Bound query work and memory use.
-- [ ] Persist sleep/missing-data gaps without filling invented samples. Preserve spikes through aggregate minima/maxima.
-- [ ] Handle schema migration, corrupt storage, and an explicit rebuild action. Clear-history removes measurements and incidents without resetting preferences.
+- [x] Keep Therm data separate from Stats' LevelDB files. Implement a versioned SQLite schema for ten-second numerical average/minimum/maximum aggregates, sensor identifiers, thermal state, and top-five process names/CPU values.
+- [x] Keep recent detailed readings in a bounded memory buffer and batch database writes off the UI thread. Do not persist arguments, executable paths, window titles, or network destinations.
+- [x] Retain up to 24 hours and enforce a total history budget of 50 MiB, including relevant SQLite sidecar files. Bound query work and memory use.
+- [x] Persist sleep/missing-data gaps without filling invented samples. Preserve spikes through aggregate minima/maxima.
+- [x] Handle schema migration, corrupt storage, and an explicit rebuild action. Clear-history removes measurements and incidents without resetting preferences.
 
 **Complete when:** relaunch preserves valid history, older records are purged, size limits hold, and corruption recovery and privacy-field checks pass.
 

@@ -19,15 +19,38 @@ public final class AppModel {
     public private(set) var recent = RecentHistory()
     /// Built only while something is on screen, so a closed panel costs nothing to draw.
     public private(set) var summary: SummaryModel?
+    public private(set) var historyProblem: HistoryError?
+    public let history: HistoryRecorder
     var visible = false { didSet { refreshSummary() } }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored var preferencesChanged: () -> Void = {}
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard, historyURL: URL = HistoryStore.defaultURL) {
         self.defaults = defaults
+        history = HistoryRecorder(store: HistoryStore(url: historyURL))
         preferences = defaults.data(forKey: "Therm_preferences").flatMap { try? JSONDecoder().decode(MonitoringPreferences.self, from: $0) } ?? .init()
         style = defaults.string(forKey: "Therm_interfaceStyle").flatMap(InterfaceStyle.init) ?? .standard
+    }
+
+    func openHistory() async {
+        do {
+            try await history.store.open()
+            var series: [HistoryMetric: [HistoryPoint]] = [:]
+            for metric in HistoryMetric.allCases { series[metric] = try await history.store.points(metric.key, range: .quarterHour) }
+            recent.seed(series, now: .now)
+        } catch { historyProblem = await history.store.problem }
+    }
+
+    func clearHistory() async {
+        await history.discardPending()
+        do { try await history.store.clear(); historyProblem = nil } catch { historyProblem = await history.store.problem }
+        recent = .init()
+        refreshSummary()
+    }
+
+    func rebuildHistory() async {
+        do { try await history.store.rebuild(); historyProblem = nil } catch { historyProblem = await history.store.problem }
     }
 
     public func apply(_ snapshot: MetricSnapshot, at time: SampleTime = .now) {

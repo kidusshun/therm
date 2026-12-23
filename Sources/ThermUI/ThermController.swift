@@ -40,10 +40,12 @@ public final class ThermController: NSObject, NSPopoverDelegate {
         model.preferencesChanged = { [weak self] in self?.refreshStatusItem(); self?.synchronize() }
 
         updates = Task { [weak self, store] in
+            await self?.model.openHistory()
             for await snapshot in await store.updates() {
                 guard let self, !Task.isCancelled else { return }
                 model.apply(snapshot)
                 refreshStatusItem()
+                await model.history.record(snapshot, at: .now)
                 // Ten providers finish at slightly different moments. The stream keeps only the newest, so one pause folds them together.
                 try? await Task.sleep(for: .milliseconds(250))
             }
@@ -55,6 +57,8 @@ public final class ThermController: NSObject, NSPopoverDelegate {
         updates?.cancel()
         lifecycle?.cancel()
         await collector.stop()
+        await model.history.flush()
+        await model.history.store.close()
     }
 
     // MARK: Menu bar
@@ -122,7 +126,7 @@ public final class ThermController: NSObject, NSPopoverDelegate {
                 let revision = lifecycleRevision
                 let configuration = SamplingConfiguration(profile: model.preferences.samplingProfile, popoverVisible: model.visible)
                 let suspended = asleep
-                if needsGapReset { needsGapReset = false; await collector.setSuspended(true) }
+                if needsGapReset { needsGapReset = false; await collector.setSuspended(true); await model.history.flush() }
                 await collector.configure(configuration)
                 await collector.setSuspended(suspended)
                 if !started { started = true; await collector.start(configuration: configuration) }
