@@ -36,6 +36,7 @@ public struct HistoryMoment: Equatable, Sendable {
     public let date: Date
     public let thermalState: ThermalState?
     public let apps: [App]
+    public init(date: Date, thermalState: ThermalState?, apps: [App]) { self.date = date; self.thermalState = thermalState; self.apps = apps }
 }
 
 public enum HistoryRange: Int, CaseIterable, Identifiable, Sendable {
@@ -263,11 +264,15 @@ public actor HistoryStore {
     }
 
     public func peak(_ key: String, range: HistoryRange, now: Date = Date()) throws -> HistoryPeak? {
+        try peak(key, from: now.addingTimeInterval(-range.seconds), to: now)
+    }
+
+    /// The highest value between two moments, both included. A chart point can cover minutes; this finds the ten seconds that mattered.
+    public func peak(_ key: String, from start: Date, to end: Date) throws -> HistoryPeak? {
         guard let id = seriesIDs[key] else { return nil }
-        let end = Int64(now.timeIntervalSince1970)
         var peak: HistoryPeak?
         try query("SELECT bucket, high FROM samples WHERE series = ? AND bucket >= ? AND bucket <= ? ORDER BY high DESC, bucket DESC LIMIT 1",
-                  [id, end - Int64(range.rawValue), end]) {
+                  [id, Int64(start.timeIntervalSince1970), Int64(end.timeIntervalSince1970)]) {
             peak = .init(date: Date(timeIntervalSince1970: Double(sqlite3_column_int64($0, 0))), value: sqlite3_column_double($0, 1))
         }
         return peak

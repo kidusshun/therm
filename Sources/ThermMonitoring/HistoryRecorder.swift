@@ -14,7 +14,10 @@ public actor HistoryRecorder {
         if pending.count >= Self.batch { await writePending() }
     }
 
-    /// Before sleep, before a chart is read, and at quit.
+    /// Before a chart is read. The bucket still filling stays in memory, so it is stored once and whole.
+    public func writeFinished() async { await writePending() }
+
+    /// Before sleep and at quit.
     public func flush() async {
         if let bucket = aggregator.finish() { pending.append(bucket) }
         await writePending()

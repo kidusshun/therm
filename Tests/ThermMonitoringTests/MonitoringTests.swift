@@ -128,7 +128,7 @@ private struct WrongIdentityProvider: MetricProvider {
     presentation.apply(MockSnapshots.make(.idle))
     #expect(presentation.currentSnapshot(at: time.uptime).cpu.value?.overallPercent == 4)
     #expect(presentation.currentSnapshot(at: time.uptime + 7).cpu.value == nil)
-    #expect(!MonitoringPreferences().notificationsEnabled && !MonitoringPreferences().loginStartupEnabled)
+    #expect(!MonitoringPreferences().notificationsEnabled)
     #expect(AlertRule.defaults.first { $0.id == .temperature }?.enabled == false)
 }
 

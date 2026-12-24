@@ -18,8 +18,19 @@ public struct MonitoringPreferences: Codable, Equatable, Sendable {
     public var temperatureUnit: TemperatureUnit = .system
     public var menuBarMetrics: [MenuBarMetric] = [.cpuTemperature, .cpuUsage]
     public var notificationsEnabled = false
-    public var loginStartupEnabled = false
+    public var alertRules = AlertRule.defaults
     public init() {}
+
+    /// Reads each setting on its own, so one added or damaged field never resets the others.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        samplingProfile = (try? values.decode(SamplingProfile.self, forKey: .samplingProfile)) ?? samplingProfile
+        temperatureUnit = (try? values.decode(TemperatureUnit.self, forKey: .temperatureUnit)) ?? temperatureUnit
+        menuBarMetrics = (try? values.decode([MenuBarMetric].self, forKey: .menuBarMetrics)) ?? menuBarMetrics
+        notificationsEnabled = (try? values.decode(Bool.self, forKey: .notificationsEnabled)) ?? notificationsEnabled
+        let saved = (try? values.decode([AlertRule].self, forKey: .alertRules)) ?? []
+        alertRules = AlertRule.defaults.map { rule in saved.first { $0.id == rule.id } ?? rule }
+    }
 }
 
 public struct AlertRule: Codable, Equatable, Identifiable, Sendable {
