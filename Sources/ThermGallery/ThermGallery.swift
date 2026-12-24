@@ -94,6 +94,7 @@ enum Situation: String, CaseIterable {
         let output = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "build/gallery")
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         _ = NSApplication.shared
+        if CommandLine.arguments.contains("--icon") { return try AppIcon.write(to: output) }
         if CommandLine.arguments.contains("--windows") { return try await WindowGallery.render(to: output) }
         for style in InterfaceStyle.allCases {
             for situation in Situation.allCases {
@@ -102,6 +103,9 @@ enum Situation: String, CaseIterable {
                     try await render(SummaryView(style: style, model: situation.model()), dark: dark).write(to: output.appending(path: name))
                 }
             }
+        }
+        for dark in [false, true] {
+            try await render(ContactSheet(folder: output, dark: dark), dark: dark).write(to: output.appending(path: "interface-styles-\(dark ? "dark" : "light").png"))
         }
         print("Rendered \(InterfaceStyle.allCases.count * Situation.allCases.count * 2) images to \(output.path)")
     }

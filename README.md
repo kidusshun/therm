@@ -1,8 +1,21 @@
-# Therm development fork
+# Therm
 
-This is [kidusshun/therm](https://github.com/kidusshun/therm), the Therm fork of Stats. Start with the [local development workflow](docs/DEVELOPMENT.md), [implementation plan](IMPLEMENTATION_PLAN.md), and [Therm PRD](docs/THERM_PRD.md).
+A read-only menu-bar monitor for Apple Silicon Macs. It shows how warm the Mac is, what is using it, and what may explain the warmth, and it keeps 24 hours of history to look back through. Everything stays on the Mac: no network, account, helper or fan control.
 
-Phase 2 removes upstream network, control, helper, and unrelated module paths from the active Therm build. See the [verification record](docs/PHASE_2_LOCAL_READONLY.md) for checks and limitations. The original Stats documentation below describes the upstream distribution and its installation process.
+![Therm details window, with sample data](docs/images/details.png)
+
+```sh
+make package                  # builds build/package/Therm.app
+open build/package/Therm.app
+```
+
+Needs macOS 15 or later and Xcode. Temperatures are read on the M4 Pro; other chips show a dash for now.
+
+- [Ten interface styles](docs/INTERFACE_STYLES.md), switchable in Settings
+- [What was measured, and what was not](docs/RELEASE_VALIDATION.md)
+- [Development](docs/DEVELOPMENT.md), [plan](IMPLEMENTATION_PLAN.md) and [product requirements](docs/THERM_PRD.md)
+
+Therm is an independent fork of [Stats](https://github.com/exelban/stats) by Serhiy Mytrovtsiy, under the same MIT license. The original Stats documentation follows. It describes Stats, not Therm.
 
 # Stats
 

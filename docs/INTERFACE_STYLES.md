@@ -18,6 +18,8 @@ Ten complete looks for the summary panel. All of them render the same `SummaryMo
 ![All ten, light](images/interface-styles-light.png)
 ![All ten, dark](images/interface-styles-dark.png)
 
+To try them with live readings, open Settings, then Style. The choice also restyles the details and settings windows.
+
 ## Rules every style follows
 
 - A missing temperature is a dash with its reason. It is never replaced by another sensor.

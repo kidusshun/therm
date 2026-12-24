@@ -20,13 +20,13 @@ From this checkout:
 make local-build
 ```
 
-`make` and `make build` also select this local build. They build the existing `Stats.xcodeproj` through its `Therm` scheme, in Debug for arm64, with signing disabled. Output is `build/local/Build/Products/Debug/Therm.app`. The internal app target and Swift module retain the name `Stats` to keep the first change focused.
+`make` and `make build` also select this local build. They build the existing `Stats.xcodeproj` through its `Therm` scheme, in Debug for arm64, with signing disabled. Output is `build/therm/Build/Products/Debug/Therm.app`. The internal app target and Swift module retain the name `Stats` to keep the first change focused.
 
 The equivalent command is:
 
 ```sh
 xcodebuild -project Stats.xcodeproj -scheme Therm -configuration Debug \
-  -destination 'platform=macOS,arch=arm64' -derivedDataPath build/local \
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath build/therm \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= build
 ```
 

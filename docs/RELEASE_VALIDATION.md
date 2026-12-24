@@ -1,0 +1,54 @@
+# Therm 1.0 release validation
+
+Measured 2026-12-24 on an Apple M4 Pro (12 cores, 24 GB), macOS 27.0.1, Xcode 27.0. Nothing here was tested on macOS 15 or on another Mac.
+
+## Install and run
+
+```sh
+make package                  # build/package/Therm.app, Release, arm64, signed for local use
+open build/package/Therm.app
+```
+
+To keep it, move `build/package/Therm.app` to `/Applications` before turning on “Open Therm when you log in”, because macOS remembers the app's location. Right-click the menu-bar item to quit.
+
+The local signature is ad hoc. A copy on another Mac will be blocked by Gatekeeper, and macOS may ask for notification permission again after a rebuild. `make package SIGN_IDENTITY="…"` uses a certificate instead.
+
+To remove Therm: turn off login startup in Settings, quit, then delete the app and `~/Library/Application Support/Therm`.
+
+## Cost
+
+`make measure` runs the Release code with real sensors in an isolated profile, for one minute per state. CPU is a share of one core.
+
+| State | CPU | Target | Resident memory | Footprint |
+| --- | --- | --- | --- | --- |
+| Everything closed | 0.44% | under 2% | 43 MB | 14 MB |
+| Panel open | 2.87% | under 5% | 74 MB | 141 MB |
+| Details open | 3.66% | under 5% | 84 MB | 40 MB |
+| Closed again | 0.58% | under 2% | 84 MB | 39 MB |
+
+Resident memory stays under the 150 MB target in every state. Footprint, which also counts graphics memory, was close to it with the panel open.
+
+## Checks
+
+| Check | Result |
+| --- | --- |
+| `make check` (lint, translations, package tests, mocked SMC tests, app build, artifact inspection) | Pass |
+| `make acceptance`: real menu-bar item, panel, ten styles, details, settings, history, with real sensors | Pass, 38 checks |
+| Packaged app: network sockets | None open while running |
+| Packaged app: network, location, fan-write and helper symbols | None |
+| Packaged app: stored fields | Readings, sensor identifiers, thermal state, app names and CPU shares, incidents. No paths, arguments, window titles or destinations |
+| Packaged app: history file permissions | Readable only by the user |
+| Alert duration, recovery, cooldown, stale data, sleep gaps, notifications off | Pass in tests with a controlled clock |
+| History across a relaunch, damaged file, newer version, size limit | Pass in tests |
+
+## Not verified
+
+- An eight-hour run, and memory over a full day of use.
+- Real sleep and wake with the new app. The collector's sleep handling passed on hardware in Phase 6, before the new interface.
+- VoiceOver and keyboard use by a person. Labels, spoken values and shortcuts are in place.
+- Accepting, denying and reversing notification permission and login startup in macOS itself. Both are off by default.
+- Hovering and clicking on charts by hand. The lookup behind them is tested.
+- Browser video, CapCut and charging workloads with the new app.
+- macOS 15, and Macs other than the M4 Pro. Unsupported chips show a dash for temperature.
+- The physical position of each chip zone, which rests on undocumented sensor names. See [hardware validation](HARDWARE_VALIDATION_M4_PRO.md).
+- Phases 7 to 14 have had no independent code review.

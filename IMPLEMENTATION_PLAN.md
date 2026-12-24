@@ -1,7 +1,7 @@
 # Therm implementation plan for the Stats fork
 
 Created: 2026-10-26  
-Status: Phases 3–6 are implemented and code-reviewed: Phases 3 and 5 approved after two scoped Sol rounds each; Phase 4 approved in one round; Phase 6 approved in two initial rounds plus two scoped rounds for native UI findings. Deliberate idle, charging and real OS sleep/wake provider integration have passed. Acceptance remains partial. Independent physical sensor-location confirmation and menu-bar popup checks remain open. Disk preview and CPU frequency-placeholder fixes pass native rechecks and scoped Sol review. See [hardware validation](docs/HARDWARE_VALIDATION_M4_PRO.md) and [sampling validation](docs/SAMPLING_COORDINATOR.md).
+Status: Steps 1–13 are implemented, and Step 14 is packaged and measured. Steps 3–6 were code-reviewed; Steps 7–14 have not been. The interface style is still to be chosen from ten. Open checks are listed in [release validation](docs/RELEASE_VALIDATION.md).  
 Specification: [Therm PRD](docs/THERM_PRD.md), copied from the agreed Therm specification on this date.  
 Fork: https://github.com/kidusshun/therm  
 Upstream baseline: `exelban/stats` at `5cf09a8cb0561ff24c28be4e5374d579d0601818` (`v3.0.23`).
@@ -165,10 +165,10 @@ Implementation: ten complete interface styles over one shared `SummaryModel`; se
 
 **Start in:** the new SwiftUI detail views and bounded history-query API.
 
-- [ ] Implement CPU, memory, sensors, battery, network, and disk details using the new design language.
-- [ ] Add 15-minute, one-hour, six-hour, and 24-hour ranges, recent peaks, spike timestamps, units, and accessible value summaries.
-- [ ] Render gaps, partial availability, and empty/loading/error states honestly. Preserve chart scale and unit meaning across ranges.
-- [ ] Connect spike selection to recorded top-five CPU consumers and thermal state without claiming proven causation.
+- [x] Implement CPU, memory, sensors, battery, network, and disk details using the new design language.
+- [x] Add 15-minute, one-hour, six-hour, and 24-hour ranges, recent peaks, spike timestamps, units, and accessible value summaries.
+- [x] Render gaps, partial availability, and empty/loading/error states honestly. Preserve chart scale and unit meaning across ranges.
+- [x] Connect spike selection to recorded top-five CPU consumers and thermal state without claiming proven causation.
 
 **Complete when:** each required metric is discoverable, range selection is responsive, and retained spikes can be investigated across an app relaunch.
 
@@ -176,10 +176,10 @@ Implementation: ten complete interface styles over one shared `SummaryModel`; se
 
 **Start in:** a deterministic explanation component fed by current/recent snapshots and history.
 
-- [ ] Add sustained-load rules using top process names and observed CPU values, plus charging and macOS thermal-state context.
-- [ ] Phrase associations as possible contributors: for example, “Charging may contribute to warmth.” Explain limited data when necessary.
-- [ ] Never infer a specific app as the cause of WindowServer load without matching evidence, or declare the machine safe from battery temperature alone.
-- [ ] Keep explanations short and stable across small sample changes. Invalidate them when their input becomes stale.
+- [x] Add sustained-load rules using top process names and observed CPU values, plus charging and macOS thermal-state context.
+- [x] Phrase associations as possible contributors: for example, “Charging may contribute to warmth.” Explain limited data when necessary.
+- [x] Never infer a specific app as the cause of WindowServer load without matching evidence, or declare the machine safe from battery temperature alone.
+- [x] Keep explanations short and stable across small sample changes. Invalidate them when their input becomes stale.
 
 **Complete when:** fixture-driven scenarios produce accurate qualified summaries using no model, account, or external service.
 
@@ -187,11 +187,11 @@ Implementation: ten complete interface styles over one shared `SummaryModel`; se
 
 **Start in:** new alert/incident services; use `Kit/module/notifications.swift` as a reference, not the final timing engine.
 
-- [ ] Implement defaults: CPU above 80% for 30 seconds; serious/critical thermal state for ten seconds; critical memory pressure for 30 seconds; startup free space below 10 GiB; battery below 20% while discharging.
-- [ ] Use elapsed durations rather than consecutive sample counts. Missing/stale data and sleep must not advance sustained-condition time.
-- [ ] Record each in-app incident once, require recovery before rearming, and apply a ten-minute notification cooldown per rule.
-- [ ] Keep in-app incidents available when system notifications are off or denied. Request notification permission only through the user's explicit opt-in.
-- [ ] Offer configurable numerical-temperature alerts initially off; do not invent a universal safe temperature threshold.
+- [x] Implement defaults: CPU above 80% for 30 seconds; serious/critical thermal state for ten seconds; critical memory pressure for 30 seconds; startup free space below 10 GiB; battery below 20% while discharging.
+- [x] Use elapsed durations rather than consecutive sample counts. Missing/stale data and sleep must not advance sustained-condition time.
+- [x] Record each in-app incident once, require recovery before rearming, and apply a ten-minute notification cooldown per rule.
+- [x] Keep in-app incidents available when system notifications are off or denied. Request notification permission only through the user's explicit opt-in.
+- [x] Offer configurable numerical-temperature alerts initially off; do not invent a universal safe temperature threshold.
 
 **Complete when:** duration, recovery, deduplication, cooldown, denial, stale-data, and sleep/wake scenarios pass with a controllable clock.
 
@@ -199,11 +199,11 @@ Implementation: ten complete interface styles over one shared `SummaryModel`; se
 
 **Start in:** `Stats/Views/Settings.swift`, `Stats/Views/Setup.swift`, login-startup integration, and new SwiftUI settings.
 
-- [ ] Expose menu-bar metrics, temperature units, normal/battery-saver sampling, alert rules, history deletion, and optional launch at login.
-- [ ] Explain zone readings, unavailable sensors, and optional helper limitations during onboarding. Provide separate controls for notifications, startup, and any required helper.
-- [ ] Keep startup and notifications initially off; use supported ServiceManagement APIs for the target macOS versions.
-- [ ] If a helper was necessary in Step 3, expose status, controlled reconnection, timeout, and removal. Authenticate XPC callers and permit only fixed measurement requests; include the helper in performance measurements.
-- [ ] Replace upstream support/account/update settings and retain a concise attribution/about view with applicable licenses.
+- [x] Expose menu-bar metrics, temperature units, normal/battery-saver sampling, alert rules, history deletion, and optional launch at login.
+- [x] Explain zone readings, unavailable sensors, and optional helper limitations during onboarding. Provide separate controls for notifications, startup, and any required helper.
+- [x] Keep startup and notifications initially off; use supported ServiceManagement APIs for the target macOS versions.
+- [x] If a helper was necessary in Step 3, expose status, controlled reconnection, timeout, and removal. Authenticate XPC callers and permit only fixed measurement requests; include the helper in performance measurements. Not needed: Step 3 read every sensor without a helper.
+- [x] Replace upstream support/account/update settings and retain a concise attribution/about view with applicable licenses.
 
 **Complete when:** each opt-in can be accepted, denied, or reversed independently, preferences survive relaunch, and denied optional permissions leave basic monitoring usable.
 
@@ -211,13 +211,13 @@ Implementation: ten complete interface styles over one shared `SummaryModel`; se
 
 **Start in:** provider/core tests, integration tests, UI checks, local packaging configuration, and a validation record.
 
-- [ ] Complete focused correctness checks for units, first samples, PID reuse, counter resets, interface changes, provider isolation, permission denial, history recovery, and alert timing.
+- [x] Complete focused correctness checks for units, first samples, PID reuse, counter resets, interface changes, provider isolation, permission denial, history recovery, and alert timing.
 - [ ] Exercise idle, charging/unplugging, browser video, CapCut, ordinary development workloads, sleep/wake, and relaunch on the M4 Pro. Record OS/toolchain/hardware details for every measured result.
 - [ ] Run an eight-hour soak covering open/closed UI periods and sleep. Check timers, tasks, queues, memory, and database growth, and confirm no polling while asleep.
-- [ ] Measure app plus helper if present: average CPU below 2% of one core with the popover closed, below 5% while open, and resident memory below 150 MiB in normal operation. Separate observed results from targets.
-- [ ] Verify no external traffic and no forbidden persisted fields. Review retained resources/dependencies, build settings, and optional feature startup one final time.
+- [x] Measure app plus helper if present: average CPU below 2% of one core with the popover closed, below 5% while open, and resident memory below 150 MiB in normal operation. Separate observed results from targets.
+- [x] Verify no external traffic and no forbidden persisted fields. Review retained resources/dependencies, build settings, and optional feature startup one final time.
 - [ ] Verify native keyboard use, VoiceOver, reduced motion, both appearances, readable chart units, and all failure states. Keep the supported shared preview open at handoff and report any native-preview limitation.
-- [ ] Package a local `.app`, record install/run instructions and known limitations, and validate supported macOS versions where available. Public distribution, notarized publishing, and automatic updates remain outside this release.
+- [x] Package a local `.app`, record install/run instructions and known limitations, and validate supported macOS versions where available. Public distribution, notarized publishing, and automatic updates remain outside this release. No macOS 15 machine was available.
 
 **Complete when:** the PRD acceptance record contains actual results, remaining compatibility gaps are explicit, and the local app is usable without unexpected permissions or background services.
 
@@ -225,4 +225,4 @@ Implementation: ten complete interface styles over one shared `SummaryModel`; se
 
 Land each numbered step as a focused change or small series, with its acceptance evidence. Steps 1–3 establish identity, scope, and hardware feasibility; Steps 4–6 establish the data layer; Steps 7–8 deliver the redesigned daily interface; Steps 9–13 complete product features; Step 14 gates the personal release. Mock-data UI design can proceed earlier as noted, but genuine processor temperature access remains a release prerequisite.
 
-Steps 1–6 are implemented and code-reviewed, with the physical/visual gates above still open. The next planned product work is Step 7's mock-data interface design. Avoid broad file renames and optional GPU/power work. When updating from upstream later, merge deliberately, retain measurement fixes, and recheck that removed network/helper/control paths have not returned.
+All steps are implemented, with the unticked checks above still open. The next product decision is which of the ten interface styles becomes the default. Avoid optional GPU/power work. When updating from upstream later, merge deliberately, retain measurement fixes, and recheck that removed network/helper/control paths have not returned.
