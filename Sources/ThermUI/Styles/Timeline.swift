@@ -125,12 +125,12 @@ private struct TrendChart: View {
                         .foregroundStyle(color).lineStyle(.init(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 }
             }
-            if let point { RuleMark(x: .value("Time", point.date)).foregroundStyle(.primary.opacity(0.3)).lineStyle(.init(lineWidth: 1)) }
+            if let point { RuleMark(x: .value("Time", point.date)).foregroundStyle(Color.primary.opacity(0.3)).lineStyle(.init(lineWidth: 1)) }
         }
         .chartXScale(domain: domain).chartYScale(domain: range)
         .chartXSelection(value: $selected)
         .chartXAxis {
-            AxisMarks(values: .stride(by: .minute, count: 5)) { mark in
+            AxisMarks(values: Format.clockMarks(domain, every: 300)) { mark in
                 AxisGridLine(stroke: .init(lineWidth: 1)).foregroundStyle(tokens.hairline)
                 // A label this close to the edge would be cut off.
                 if !isTemperature, let date = mark.as(Date.self), domain.upperBound.timeIntervalSince(date) > 100 {

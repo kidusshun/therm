@@ -5,33 +5,56 @@ import ThermMonitoring
 /// Main-actor state for every window. Collection runs elsewhere and only hands over finished snapshots.
 @MainActor @Observable
 public final class AppModel {
+    enum Surface: Hashable { case summary, details, settings }
+
     public var preferences: MonitoringPreferences {
         didSet {
             guard preferences != oldValue else { return }
             defaults.set(try? JSONEncoder().encode(preferences), forKey: "Therm_preferences")
+            engine.rules = preferences.alertRules
             preferencesChanged()
+            refreshSummary()
         }
     }
     public var style: InterfaceStyle {
         didSet { defaults.set(style.rawValue, forKey: "Therm_interfaceStyle") }
+    }
+    /// Set once the welcome window has been closed.
+    var welcomed: Bool {
+        didSet { defaults.set(welcomed, forKey: "Therm_welcomed") }
     }
     public private(set) var snapshot = MetricSnapshot(at: .now)
     public private(set) var recent = RecentHistory()
     /// Built only while something is on screen, so a closed panel costs nothing to draw.
     public private(set) var summary: SummaryModel?
     public private(set) var historyProblem: HistoryError?
+    /// Newest first. Kept in memory too, so incidents still appear when history cannot be stored.
+    public private(set) var incidents: [StoredIncident] = []
+    /// Changes when stored history was cleared or replaced, so open charts reload.
+    private(set) var historyRevision = 0
     public let history: HistoryRecorder
-    var visible = false { didSet { refreshSummary() } }
+    public let access: SystemAccess
+    var surfaces: Set<Surface> = [] { didSet { if surfaces != oldValue { refreshSummary() } } }
+    var visible: Bool { !surfaces.isEmpty }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored var preferencesChanged: () -> Void = {}
+    @ObservationIgnored private var explainer = Explainer()
+    @ObservationIgnored private var engine: AlertEngine
+    @ObservationIgnored private var explanation = "Waiting for fresh readings."
 
-    public init(defaults: UserDefaults = .standard, historyURL: URL = HistoryStore.defaultURL) {
+    public init(defaults: UserDefaults = .standard, historyURL: URL = HistoryStore.defaultURL, access: SystemAccess = .none) {
         self.defaults = defaults
+        self.access = access
         history = HistoryRecorder(store: HistoryStore(url: historyURL))
-        preferences = defaults.data(forKey: "Therm_preferences").flatMap { try? JSONDecoder().decode(MonitoringPreferences.self, from: $0) } ?? .init()
+        let saved = defaults.data(forKey: "Therm_preferences").flatMap { try? JSONDecoder().decode(MonitoringPreferences.self, from: $0) } ?? .init()
+        preferences = saved
+        engine = AlertEngine(rules: saved.alertRules)
         style = defaults.string(forKey: "Therm_interfaceStyle").flatMap(InterfaceStyle.init) ?? .standard
+        welcomed = defaults.bool(forKey: "Therm_welcomed")
     }
+
+    // MARK: History
 
     func openHistory() async {
         do {
@@ -39,6 +62,8 @@ public final class AppModel {
             var series: [HistoryMetric: [HistoryPoint]] = [:]
             for metric in HistoryMetric.allCases { series[metric] = try await history.store.points(metric.key, range: .quarterHour) }
             recent.seed(series, now: .now)
+            try await history.store.closeAbandonedIncidents()
+            incidents += try await history.store.incidents().filter { stored in !incidents.contains { $0.id == stored.id } }
         } catch { historyProblem = await history.store.problem }
     }
 
@@ -46,26 +71,60 @@ public final class AppModel {
         await history.discardPending()
         do { try await history.store.clear(); historyProblem = nil } catch { historyProblem = await history.store.problem }
         recent = .init()
+        // A condition that still holds is part of the present, not of the past.
+        incidents.removeAll { $0.recoveredAt != nil }
+        historyRevision += 1
         refreshSummary()
     }
 
     func rebuildHistory() async {
         do { try await history.store.rebuild(); historyProblem = nil } catch { historyProblem = await history.store.problem }
+        historyRevision += 1
     }
 
-    public func apply(_ snapshot: MetricSnapshot, at time: SampleTime = .now) {
+    // MARK: Readings
+
+    @discardableResult
+    public func apply(_ snapshot: MetricSnapshot, at time: SampleTime = .now) -> [AlertEvent] {
         self.snapshot = snapshot
         recent.append(.init(time: time, values: snapshot.numericValues(at: time.uptime)))
+        explanation = explainer.update(snapshot, recent: recent, at: time.uptime)
+        let events = engine.evaluate(snapshot, at: time)
+        note(events, now: time.date)
         refreshSummary()
+        return events
+    }
+
+    /// Stores incident changes. Notifications go out only when the user turned them on.
+    func handle(_ events: [AlertEvent]) async {
+        for event in events {
+            if case .opened(let incident, true) = event, preferences.notificationsEnabled {
+                access.notify(incident.id.uuidString, incident.ruleID.title, incident.ruleID.notification(incident, unit: preferences.temperatureUnit))
+            }
+            try? await history.store.save(event.incident)
+        }
+    }
+
+    /// Ends open incidents before quitting.
+    func finish(at time: SampleTime = .now) async {
+        let events = engine.finish(at: time)
+        note(events, now: time.date)
+        await handle(events)
+    }
+
+    private func note(_ events: [AlertEvent], now: Date) {
+        guard !events.isEmpty else { return }
+        for event in events {
+            let incident = StoredIncident(event.incident)
+            if let index = incidents.firstIndex(where: { $0.id == incident.id }) { incidents[index] = incident } else { incidents.insert(incident, at: 0) }
+        }
+        incidents.removeAll { now.timeIntervalSince($0.recoveredAt ?? now) > HistoryStore.retention }
     }
 
     private func refreshSummary() {
         guard visible else { summary = nil; return }
-        summary = SummaryModel(snapshot: snapshot, recent: recent, explanation: explanation, unit: preferences.temperatureUnit)
-    }
-
-    private var explanation: String {
-        "macOS reports a \(Format.thermalState(snapshot.thermalState.value).lowercased()) thermal state."
+        let active = engine.active.map { "\($0.ruleID.title) since \($0.startedAt.date.formatted(date: .omitted, time: .shortened))" }
+        summary = SummaryModel(snapshot: snapshot, recent: recent, explanation: explanation, activeIncidents: active, unit: preferences.temperatureUnit)
     }
 
     /// Text and spoken text for the menu bar.

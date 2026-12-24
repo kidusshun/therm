@@ -59,4 +59,8 @@ check: lint i18n test-monitoring test-smc local-check
 acceptance:
 	swift run ThermAcceptance "build/acceptance/$$(date +%F)"
 
-.PHONY: lint i18n check acceptance
+# CPU and memory in each state, over about five minutes. Best with other heavy apps closed.
+measure:
+	swift run -c release -Xswiftc -enable-testing ThermAcceptance "build/acceptance/measure-$$(date +%F)" --measure
+
+.PHONY: lint i18n check acceptance measure

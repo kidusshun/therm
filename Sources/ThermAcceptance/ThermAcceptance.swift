@@ -49,12 +49,15 @@ import SwiftUI
     func run() async throws {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         controller.takesFocus = focus
+        controller.model.welcomed = true
         controller.start()
         if !focus { controller.popover.behavior = .applicationDefined }
         try await wait(4)
+        if CommandLine.arguments.contains("--measure") { return try await measure() }
         try await checkMenuBar()
         try await checkStyles()
         try await checkHistory()
+        try await checkWindows()
     }
 
     private func checkMenuBar() async throws {

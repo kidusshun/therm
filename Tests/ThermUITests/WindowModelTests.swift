@@ -1,0 +1,157 @@
+import Foundation
+import Testing
+@testable import ThermMonitoring
+@testable import ThermUI
+
+@MainActor @Suite struct WindowModelTests {
+    let suite = "com.kidusshun.Therm.tests.\(UUID().uuidString)"
+    let file = FileManager.default.temporaryDirectory.appending(path: "therm-\(UUID().uuidString).sqlite")
+    var defaults: UserDefaults { UserDefaults(suiteName: suite)! }
+
+    func makeApp(_ access: SystemAccess = .none) -> AppModel { AppModel(defaults: defaults, historyURL: file, access: access) }
+    func cleanUp() {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: file)
+    }
+    func bucket(_ date: Date, load: Double, app name: String) -> HistoryBucket {
+        var bucket = HistoryBucket(start: Int(date.timeIntervalSince1970) / 10 * 10)
+        bucket.series[HistoryMetric.cpuLoad.key] = .init(load)
+        bucket.thermalState = .fair
+        bucket.processes = [.init(id: .init(pid: 1, startTime: 1), name: name, cpuPercent: load)]
+        return bucket
+    }
+
+    @Test func aSpikeInsideAWideRangeLeadsToTheAppsRecordedThen() async throws {
+        defer { cleanUp() }
+        let now = Date()
+        let app = makeApp()
+        try await app.history.store.open()
+        // One busy bucket among quiet ones. At 24 hours it shares a chart point with its neighbours.
+        let buckets = (0..<600).map { index in bucket(now.addingTimeInterval(Double(index) * 10 - 20_000), load: index == 300 ? 95 : 5, app: index == 300 ? "Spike" : "Quiet") }
+        try await app.history.store.write(buckets, now: now)
+
+        let details = DetailsModel(app: app)
+        details.range = .day
+        await details.load(now: now)
+        let data = try #require(details.charts[HistoryMetric.cpuLoad.key])
+        #expect(data.peak?.value == 95)
+        let point = try #require(data.points.first { $0.maximum == 95 })
+        await details.investigate(HistoryMetric.cpuLoad.key, at: point.date)
+        #expect(details.pin?.moment?.apps.map(\.name) == ["Spike"])
+        #expect(details.pin?.moment?.thermalState == .fair)
+
+        // The pinned moment stays while the user looks at other sections.
+        details.section = .memory
+        #expect(details.pin != nil)
+        await app.history.store.close()
+    }
+
+    @Test func storedMomentsSurviveARelaunch() async throws {
+        defer { cleanUp() }
+        let now = Date()
+        let first = makeApp()
+        await first.openHistory()
+        try await first.history.store.write([bucket(now.addingTimeInterval(-300), load: 70, app: "Before")], now: now)
+        await first.history.store.close()
+
+        let second = makeApp()
+        await second.openHistory()
+        let details = DetailsModel(app: second)
+        await details.load(now: now)
+        let peak = try #require(details.charts[HistoryMetric.cpuLoad.key]?.peak)
+        await details.investigate(HistoryMetric.cpuLoad.key, at: peak.date)
+        #expect(details.pin?.moment?.apps.first?.name == "Before")
+        await second.history.store.close()
+    }
+
+    @Test func gapsSplitTheLineAndHaveNoPointUnderThePointer() {
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        let points = [0.0, 10, 20, 400, 410].map { HistoryPoint(date: start.addingTimeInterval($0), minimum: 1, average: 2, maximum: 3) }
+        let data = ChartData(range: .quarterHour, end: start.addingTimeInterval(500), points: points, peak: nil)
+        #expect(data.runs.map(\.count) == [3, 2])
+        #expect(data.point(near: start.addingTimeInterval(200)) == nil)
+        #expect(data.point(near: start.addingTimeInterval(396))?.date == points[3].date)
+    }
+
+    @Test func timeAxesUseRoundClockTimes() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 5 * 3_600 + 1_800)!
+        let start = calendar.date(from: .init(year: 2026, month: 3, day: 4, hour: 8, minute: 12))!
+        let marks = Format.clockMarks(start...start.addingTimeInterval(900), every: 300, calendar: calendar)
+        #expect(marks.map { calendar.component(.minute, from: $0) } == [15, 20, 25])
+    }
+
+    @Test func scalesStayPutAcrossRanges() {
+        #expect(ChartScale.percent.limits(12, 3) == 0...100)
+        #expect(ChartScale.temperature(.celsius, 20...100).limits(60, 40) == 20...100)
+        #expect(ChartScale.temperature(.celsius, 20...100).limits(104, 40) == 20...110)
+        #expect(ChartScale.rate.limits(3 * 1_048_576, 0) == 0...(5 * 1_048_576))
+    }
+
+    @Test func incidentsAppearAndAreStoredButNotifyOnlyWhenAllowed() async throws {
+        defer { cleanUp() }
+        var sent: [String] = []
+        var access = SystemAccess.none
+        access.notify = { _, title, _ in sent.append(title) }
+        let app = makeApp(access)
+        await app.openHistory()
+        app.surfaces = [.summary]
+
+        func run(_ scenario: MockScenario, seconds: ClosedRange<Int>) async {
+            for second in seconds {
+                let time = SampleTime(date: Date(), uptime: ProcessInfo.processInfo.systemUptime + Double(second))
+                await app.handle(app.apply(MockSnapshots.make(scenario, at: time), at: time))
+            }
+        }
+        await run(.elevatedLoad, seconds: 0...40)
+        #expect(app.incidents.map(\.rule) == [.highCPU])
+        #expect(sent.isEmpty)
+        #expect(try await app.history.store.incidents().count == 1)
+
+        await run(.idle, seconds: 41...42)
+        #expect(app.incidents.first?.recoveredAt != nil)
+        #expect(try await app.history.store.incidents().first?.recoveredAt != nil)
+
+        // The cooldown began with the first incident, so allowing notifications now stays quiet until it ends.
+        app.preferences.notificationsEnabled = true
+        await run(.elevatedLoad, seconds: 700...740)
+        #expect(sent == ["High CPU load"])
+        #expect(app.incidents.count == 2)
+        await app.history.store.close()
+    }
+
+    @Test func preferencesSurviveRelaunchAndIgnoreUnknownOrDamagedFields() throws {
+        defer { cleanUp() }
+        let app = makeApp()
+        app.preferences.temperatureUnit = .fahrenheit
+        app.preferences.alertRules[0].threshold = 65
+        app.style = .console
+        let relaunched = makeApp()
+        #expect(relaunched.preferences.temperatureUnit == .fahrenheit)
+        #expect(relaunched.preferences.alertRules[0].threshold == 65)
+        #expect(relaunched.style == .console)
+        #expect(!relaunched.preferences.notificationsEnabled)
+
+        let old = Data(#"{"temperatureUnit":"celsius","samplingProfile":"warp","loginStartupEnabled":true}"#.utf8)
+        let decoded = try JSONDecoder().decode(MonitoringPreferences.self, from: old)
+        #expect(decoded.temperatureUnit == .celsius)
+        #expect(decoded.samplingProfile == .normal)
+        #expect(decoded.alertRules == AlertRule.defaults)
+    }
+
+    @Test func clearingHistoryKeepsSettingsAndRemovesPastIncidents() async throws {
+        defer { cleanUp() }
+        let app = makeApp()
+        app.preferences.temperatureUnit = .fahrenheit
+        try await app.history.store.open()
+        let time = SampleTime.now
+        try await app.history.store.save(.init(id: UUID(), ruleID: .lowDisk, startedAt: time, recoveredAt: time, peakValue: 1, processes: []))
+        await app.openHistory()
+        #expect(app.incidents.count == 1)
+        await app.clearHistory()
+        #expect(app.incidents.isEmpty)
+        #expect(try await app.history.store.incidents().isEmpty)
+        #expect(app.preferences.temperatureUnit == .fahrenheit)
+        await app.history.store.close()
+    }
+}

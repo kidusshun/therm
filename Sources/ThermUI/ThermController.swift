@@ -1,15 +1,19 @@
 import AppKit
 import SwiftUI
 import ThermMonitoring
+import UserNotifications
 
-/// Owns the menu-bar item, the summary popover, and the one collector behind them.
+/// Owns the menu-bar item, the summary popover, the windows, and the one collector behind them.
 @MainActor
-public final class ThermController: NSObject, NSPopoverDelegate {
+public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     public let model: AppModel
     let store = SnapshotStore()
     let collector: MonitoringCollector
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let popover = NSPopover()
+    let details: DetailsModel
+    let settingsRoute = SettingsRoute()
+    private(set) var windows: [WindowKind: NSWindow] = [:]
     /// Off only in the acceptance runner, so checks never interrupt whoever is using the Mac.
     var takesFocus = true
     private var updates: Task<Void, Never>?
@@ -20,6 +24,7 @@ public final class ThermController: NSObject, NSPopoverDelegate {
     public init(model: AppModel, providers: [any MetricProvider] = NativeProviders.make()) {
         self.model = model
         collector = MonitoringCollector(providers: providers, store: store)
+        details = DetailsModel(app: model)
         super.init()
     }
 
@@ -40,25 +45,29 @@ public final class ThermController: NSObject, NSPopoverDelegate {
         center.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
         center.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
         model.preferencesChanged = { [weak self] in self?.refreshStatusItem(); self?.synchronize() }
+        if Bundle.main.bundleURL.pathExtension == "app" { UNUserNotificationCenter.current().delegate = self }
 
         updates = Task { [weak self, store] in
             await self?.model.openHistory()
             for await snapshot in await store.updates() {
                 guard let self, !Task.isCancelled else { return }
-                model.apply(snapshot)
+                let events = model.apply(snapshot)
                 refreshStatusItem()
+                await model.handle(events)
                 await model.history.record(snapshot, at: .now)
                 // Ten providers finish at slightly different moments. The stream keeps only the newest, so one pause folds them together.
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
         synchronize()
+        if !model.welcomed { show(.welcome) }
     }
 
     public func stop() async {
         updates?.cancel()
         lifecycle?.cancel()
         await collector.stop()
+        await model.finish()
         await model.history.flush()
         await model.history.store.close()
     }
@@ -85,6 +94,9 @@ public final class ThermController: NSObject, NSPopoverDelegate {
 
     private func showMenu() {
         let menu = NSMenu()
+        menu.addItem(withTitle: "Details", action: #selector(showDetails), keyEquivalent: "d").target = self
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Therm", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         guard let button = statusItem.button else { return }
         menu.popUp(positioning: nil, at: .init(x: 0, y: button.bounds.maxY + 5), in: button)
@@ -98,9 +110,10 @@ public final class ThermController: NSObject, NSPopoverDelegate {
 
     public func showSummary() {
         guard !popover.isShown, let button = statusItem.button else { return }
-        setVisible(true)
+        model.surfaces.insert(.summary)
+        synchronize()
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let host = NSHostingController(rootView: SummaryPanel(model: model, actions: .init()))
+        let host = NSHostingController(rootView: SummaryPanel(model: model, actions: actions))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         if takesFocus { NSApp.activate() }
@@ -110,13 +123,102 @@ public final class ThermController: NSObject, NSPopoverDelegate {
 
     public func popoverDidClose(_ notification: Notification) {
         popover.contentViewController = nil
-        setVisible(false)
+        model.surfaces.remove(.summary)
+        synchronize()
     }
 
-    private func setVisible(_ visible: Bool) {
-        guard model.visible != visible else { return }
-        model.visible = visible
+    private var actions: SummaryActions {
+        .init(openDetail: { [weak self] section in self?.openDetails(section) }, openSettings: { [weak self] in self?.showSettings() })
+    }
+
+    // MARK: Windows
+
+    enum WindowKind: String { case details, settings, welcome }
+
+    func openDetails(_ section: DetailSection) {
+        details.section = section
+        show(.details)
+    }
+
+    @objc public func showDetails() { show(.details) }
+    @objc public func showSettings() { show(.settings) }
+
+    func show(_ kind: WindowKind) {
+        if popover.isShown { popover.performClose(nil) }
+        let window = windows[kind] ?? makeWindow(kind)
+        windows[kind] = window
+        updateSurface(kind, shown: true)
+        if takesFocus {
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+        } else { window.orderFrontRegardless() }
+    }
+
+    private func makeWindow(_ kind: WindowKind) -> NSWindow {
+        let root: AnyView, size: NSSize, title: String
+        switch kind {
+        case .details:
+            root = AnyView(DetailsView(details: details) { [weak self] in self?.settingsRoute.pane = .incidents; self?.showSettings() })
+            (size, title) = (.init(width: 940, height: 680), "Therm details")
+        case .settings:
+            root = AnyView(SettingsView(app: model, route: settingsRoute))
+            (size, title) = (.init(width: 820, height: 640), "Therm settings")
+        case .welcome:
+            root = AnyView(WelcomeView(app: model) { [weak self] in self?.windows[.welcome]?.close(); self?.showSummary() })
+            (size, title) = (.init(width: 500, height: 520), "Welcome to Therm")
+        }
+        let host = NSHostingController(rootView: root)
+        host.sizingOptions = kind == .welcome ? .preferredContentSize : .minSize
+        let window = NSWindow(contentViewController: host)
+        window.styleMask = kind == .welcome ? [.titled, .closable, .fullSizeContentView] : [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.title = title
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.identifier = .init("Therm.\(kind.rawValue)")
+        if kind != .welcome { window.setContentSize(size) }
+        window.center()
+        if kind != .welcome { window.setFrameAutosaveName("Therm.\(kind.rawValue)") }
+        return window
+    }
+
+    private func updateSurface(_ kind: WindowKind, shown: Bool) {
+        let surface: AppModel.Surface
+        switch kind {
+        case .details: surface = .details
+        case .settings: surface = .settings
+        case .welcome: return
+        }
+        if shown { model.surfaces.insert(surface) } else { model.surfaces.remove(surface) }
         synchronize()
+    }
+
+    private func kind(of notification: Notification) -> WindowKind? {
+        windows.first { $0.value === notification.object as? NSWindow }?.key
+    }
+
+    /// A covered or minimized window goes back to the slower sampling rate.
+    public func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let kind = kind(of: notification), let window = windows[kind] else { return }
+        updateSurface(kind, shown: window.occlusionState.contains(.visible))
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        guard let kind = kind(of: notification) else { return }
+        windows[kind] = nil
+        updateSurface(kind, shown: false)
+        if kind == .welcome { model.welcomed = true }
+    }
+
+    // MARK: Notifications
+
+    public nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+
+    public nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        await openDetails(.incidents)
     }
 
     // MARK: Sampling

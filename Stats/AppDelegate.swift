@@ -11,7 +11,7 @@ import ThermUI
 @main
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let controller = ThermController(model: AppModel())
+    private let controller = ThermController(model: AppModel(access: .live))
 
     static func main() {
         let app = NSApplication.shared
@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         suppressStatusBarTilingConstraintUpdates()
+        NSApp.mainMenu = controller.makeMainMenu()
         controller.start()
     }
 

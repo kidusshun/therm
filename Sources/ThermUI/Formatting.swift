@@ -40,6 +40,13 @@ public enum Format {
         return minutes >= 60 ? "\(minutes / 60) hr \(minutes % 60) min" : "\(minutes) min"
     }
 
+    /// Round clock times inside a span, for chart axes: 8:15 and 8:30 rather than 8:16 and 8:31.
+    static func clockMarks(_ span: ClosedRange<Date>, every seconds: TimeInterval, calendar: Calendar = .current) -> [Date] {
+        let midnight = calendar.startOfDay(for: span.lowerBound)
+        let first = (span.lowerBound.timeIntervalSince(midnight) / seconds).rounded(.up)
+        return stride(from: midnight.addingTimeInterval(first * seconds), through: span.upperBound, by: seconds).map(\.self)
+    }
+
     public static func note(_ status: MetricAvailability) -> String? {
         switch status {
         case .available: nil

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 import ThermMonitoring
-import ThermUI
+@testable import ThermUI
 
 /// Mock situations each style must survive. No sensor is read here.
 enum Situation: String, CaseIterable {
@@ -19,9 +19,9 @@ enum Situation: String, CaseIterable {
         }
     }
 
-    @MainActor func model() -> SummaryModel {
-        let now = MockSnapshots.referenceTime
-        let hot = self == .busy || self == .serious || self == .longNames
+    var hot: Bool { self == .busy || self == .serious || self == .longNames }
+
+    func snapshot(at now: SampleTime = MockSnapshots.referenceTime) -> MetricSnapshot {
         let sampled = self == .stale ? SampleTime(date: now.date.addingTimeInterval(-120), uptime: now.uptime - 120) : now
         func reading<T>(_ value: T, _ age: TimeInterval = 90) -> MetricReading<T> { .init(value, at: sampled, source: .mock, maximumAge: age) }
         func sensor(_ key: String, _ location: SensorLocation, _ value: Double) -> SensorReading {
@@ -42,12 +42,14 @@ enum Situation: String, CaseIterable {
             .cpu(reading(.init(overallPercent: load, perCorePercent: cores, systemPercent: load * 0.2, userPercent: load * 0.8,
                                idlePercent: 100 - load, loadAverages: [3.1, 2.8, 2.4], uptimeSeconds: 270_000))),
             .memory(reading(.init(totalBytes: UInt64(24 * gib), usedBytes: UInt64((hot ? 19.6 : 14.2) * gib), activeBytes: 0, inactiveBytes: 0,
-                                  wiredBytes: 0, compressedBytes: 0, cachedBytes: 0, appBytes: 0, swap: nil, swapAvailability: .missing,
+                                  wiredBytes: UInt64(2.9 * gib), compressedBytes: UInt64(1.8 * gib), cachedBytes: UInt64(5.1 * gib), appBytes: UInt64((hot ? 14.9 : 9.5) * gib),
+                                  swap: .init(totalBytes: UInt64(2 * gib), usedBytes: UInt64(0.4 * gib)), swapAvailability: .available,
                                   pressure: .normal, pressureAvailability: .available))),
             .battery(reading(.init(chargePercent: self == .charging ? 58 : 76, state: self == .charging ? .charging : .discharging,
                                    powerSource: self == .charging ? .external : .battery, temperatureCelsius: self == .charging ? 35 : 30,
                                    remainingSeconds: self == .charging ? nil : 15_600))),
-            .network(reading(.init(interfaces: [], combinedRates: rates, combinedAvailability: .available))),
+            .batteryHealth(reading(.init(healthPercent: 97, cycleCount: 112))),
+            .network(reading(.init(interfaces: [.init(id: "en0", name: "en0", isActive: true, isLoopback: false, rates: rates, availability: .available)], combinedRates: rates, combinedAvailability: .available))),
             .diskIO(reading(rates)), .diskCapacity(reading(.init(totalBytes: UInt64(494 * gib), availableBytes: UInt64(183 * gib)))),
             .thermalState(reading(self == .serious ? .serious : hot ? .fair : .nominal))
         ]
@@ -60,6 +62,14 @@ enum Situation: String, CaseIterable {
             if self != .missingTemperature { sensors.append(sensor("cpu", .cpuZone, cpuTemperature)) }
             updates.append(.sensors(reading(sensors)))
         }
+        return .init(at: now, updates: updates)
+    }
+
+    @MainActor func model() -> SummaryModel {
+        let now = MockSnapshots.referenceTime
+        let snapshot = snapshot()
+        let load = snapshot.cpu.value?.overallPercent ?? 10
+        let cpuTemperature = self == .serious ? 97.0 : hot ? 84.0 : 47.0
         var recent = RecentHistory()
         if self != .emptyHistory {
             for step in 0...300 {
@@ -74,38 +84,40 @@ enum Situation: String, CaseIterable {
                 recent.append(.init(time: time, values: values))
             }
         }
-        return SummaryModel(snapshot: .init(at: now, updates: updates), recent: recent, explanation: explanation,
+        return SummaryModel(snapshot: snapshot, recent: recent, explanation: explanation,
                             activeIncidents: self == .serious ? ["Serious thermal pressure for 2 minutes"] : [], unit: .celsius, at: now.uptime)
     }
 }
 
 @main @MainActor struct ThermGallery {
-    static func main() throws {
+    static func main() async throws {
         let output = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "build/gallery")
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         _ = NSApplication.shared
+        if CommandLine.arguments.contains("--windows") { return try await WindowGallery.render(to: output) }
         for style in InterfaceStyle.allCases {
             for situation in Situation.allCases {
                 for dark in [false, true] {
                     let name = "\(style.rawValue)-\(situation.rawValue)-\(dark ? "dark" : "light").png"
-                    try render(SummaryView(style: style, model: situation.model()), dark: dark).write(to: output.appending(path: name))
+                    try await render(SummaryView(style: style, model: situation.model()), dark: dark).write(to: output.appending(path: name))
                 }
             }
         }
         print("Rendered \(InterfaceStyle.allCases.count * Situation.allCases.count * 2) images to \(output.path)")
     }
 
-    static func render(_ view: some View, dark: Bool) throws -> Data {
+    static func render(_ view: some View, dark: Bool, size fixed: NSSize? = nil, settle: Double = 0.05) async throws -> Data {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
         NSApp.appearance = appearance
         let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, dark ? .dark : .light))
-        let window = NSWindow(contentRect: .init(origin: .init(x: -9_000, y: -9_000), size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: .init(origin: .init(x: -9_000, y: -9_000), size: fixed ?? host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = appearance
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        window.setContentSize(host.fittingSize)
+        // Suspending lets SwiftUI tasks inside the view finish.
+        try await Task.sleep(for: .seconds(settle))
+        window.setContentSize(fixed ?? host.fittingSize)
         host.layoutSubtreeIfNeeded()
         let size = host.bounds.size
         guard let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
