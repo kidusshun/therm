@@ -104,7 +104,8 @@ extension ThermAcceptance {
             let time = SampleTime(date: Date(), uptime: ProcessInfo.processInfo.systemUptime + Double(step) * 2)
             let base = MockSnapshots.make(.idle, at: time), wave = changing ? Double(step * 7 % 23) : 0
             let gib = 1_073_741_824.0
-            let cores = (0..<12).map { Double(($0 * 5 + (changing ? step * 3 : 0)) % 40) }
+            let shift = changing ? step * 3 : 0
+            let cores = (0..<12).map { core -> Double in Double((core * 5 + shift) % 40) }
             let rates = ByteRates(readBytesPerSecond: 40_000 + wave * 9_000, writeBytesPerSecond: 9_000 + wave * 2_000)
             let sensors = (base.sensors.value ?? []).map { sensor in
                 SensorReading(id: sensor.id, label: sensor.label, location: sensor.location, locationConfidence: "mock", unit: sensor.unit, useForDefaultCPU: sensor.useForDefaultCPU,

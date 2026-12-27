@@ -125,7 +125,8 @@ private func interface(_ id: String = "1:en0", generation: String = "a", active:
     let fields: [String: Any] = ["MaxCapacity": 100, "CycleCount": 122,
                                "BatteryData": ["DesignCapacity": 6249, "NominalChargeCapacity": 6088, "FullChargeCapacity": 5936]]
     let health = BatteryHealthProvider.parse(fields)
-    #expect(abs((try #require(health.healthPercent)) - 6088.0 / 6249 * 100) < 0.0001)
+    let percent = try #require(health.healthPercent), expected: Double = 6088.0 / 6249.0 * 100.0
+    #expect(abs(percent - expected) < 0.0001)
     #expect(health.cycleCount == 122)
     #expect(BatteryHealthProvider.parse(["MaxCapacity": 100]).healthPercent == nil)
     #expect(BatteryHealthProvider.parse(["DesignCapacity": 6000, "AppleRawMaxCapacity": 0]).healthPercent == nil)

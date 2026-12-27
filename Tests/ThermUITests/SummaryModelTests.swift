@@ -94,7 +94,8 @@ import Testing
     @Test func memoryPartsFillTheRing() {
         let parts = model(.idle).memoryParts
         #expect(parts.map(\.id) == [.apps, .wired, .compressed, .free])
-        #expect(abs(parts.map(\.fraction).reduce(0, +) - 1) < 0.0001)
+        let whole = parts.reduce(0.0) { $0 + $1.fraction }
+        #expect(abs(whole - 1) < 0.0001)
         #expect(model(.staleData).memoryParts.isEmpty)
     }
 

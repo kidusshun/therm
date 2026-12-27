@@ -27,7 +27,10 @@ import Testing
         let app = makeApp()
         try await app.history.store.open()
         // One busy bucket among quiet ones. At 24 hours it shares a chart point with its neighbours.
-        let buckets = (0..<600).map { index in bucket(now.addingTimeInterval(Double(index) * 10 - 20_000), load: index == 300 ? 95 : 5, app: index == 300 ? "Spike" : "Quiet") }
+        let buckets = (0..<600).map { index -> HistoryBucket in
+            let date = now.addingTimeInterval(Double(index * 10 - 20_000))
+            return index == 300 ? bucket(date, load: 95, app: "Spike") : bucket(date, load: 5, app: "Quiet")
+        }
         try await app.history.store.write(buckets, now: now)
 
         let details = DetailsModel(app: app)

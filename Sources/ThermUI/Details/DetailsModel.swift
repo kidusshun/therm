@@ -27,11 +27,12 @@ struct ChartData: Equatable, Sendable {
     /// Wider bars than the stored points, so each one stays readable.
     var bars: [ChartBar] {
         let length = range.bar
-        return Dictionary(grouping: points) { Int($0.date.timeIntervalSince1970 / length) }.map { index, group in
-            ChartBar(start: Date(timeIntervalSince1970: Double(index) * length), length: length,
-                     average: group.map(\.average).reduce(0, +) / Double(group.count), maximum: group.map(\.maximum).max() ?? 0)
+        let groups: [Int: [HistoryPoint]] = Dictionary(grouping: points) { Int($0.date.timeIntervalSince1970 / length) }
+        let bars = groups.map { index, group -> ChartBar in
+            let total = group.reduce(0.0) { $0 + $1.average }, highest = group.map(\.maximum).max() ?? 0
+            return ChartBar(start: Date(timeIntervalSince1970: Double(index) * length), length: length, average: total / Double(group.count), maximum: highest)
         }
-        .sorted { $0.start < $1.start }
+        return bars.sorted { $0.start < $1.start }
     }
 
     /// The point under the pointer, or nothing inside a gap.
