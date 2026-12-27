@@ -28,7 +28,7 @@ Reduced on 2026-12-27. The packaged app with everything closed, on a Mac in use:
 | History file, the same readings | 5.9 MB | 0.6 MB | −90% |
 | App | 6.8 MB | 1.9 MB | −72% |
 
-Before is two minutes and after is eight. An empty menu-bar app has a footprint of 12 MB on this Mac; Therm's is about 14 MB, and about 40 MB after its windows have been opened.
+Before is two minutes and after is eight. An empty menu-bar app has a footprint of 12 MB on this Mac; the packaged Therm settles at about 18 MB, the same as before, and at about 40 MB after its windows have been opened. The test copy measured below runs slightly smaller.
 
 `make measure` runs the Release code with real sensors in an isolated profile, for one minute per state:
 
