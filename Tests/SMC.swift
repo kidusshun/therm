@@ -154,6 +154,56 @@ final class SMCTests: XCTestCase {
         XCTAssertEqual(fake.writes, actual == initial ? [] : ["FS! "], file: file, line: line)
     }
 
+    func testTypedReadAcceptsStoppedFan() {
+        fake.put("F0Ac", "flt ", Float(0).bytes)
+        let result = smc.readValue("F0Ac")
+        XCTAssertEqual(result.status, .available)
+        XCTAssertEqual(result.value, 0)
+    }
+    func testTypedReadDoesNotReuseFailedValue() {
+        fake.put("TEST", "flt ", Float(42).bytes)
+        XCTAssertEqual(smc.readValue("TEST").value, 42)
+        fake.transportErrors.insert("5:TEST")
+        XCTAssertNil(smc.readValue("TEST").value)
+        XCTAssertEqual(smc.readValue("TEST").status, .failed)
+    }
+    func testTypedReadReportsDeniedOpen() {
+        fake.openResult = kIOReturnNotPrivileged
+        let denied = SMC().readValue("TEST")
+        XCTAssertEqual(denied.status, .denied)
+        XCTAssertNil(denied.value)
+    }
+    func testThermalSampleRejectsInvalidAndPreservesZeroRPM() {
+        let cpu = ThermalSensor(key: "Tp01", label: "CPU zone", location: .cpuZone)
+        let bad = ThermalSensorCatalog.sample(cpu, reading: SMCValueReading(value: 2, status: .available, kernelStatus: 0))
+        XCTAssertEqual(bad.availability, .failed)
+        XCTAssertNil(bad.value)
+        let fan = ThermalSensor(key: "F0Ac", label: "Fan", location: .fan)
+        XCTAssertEqual(ThermalSensorCatalog.sample(fan, reading: SMCValueReading(value: 0, status: .available, kernelStatus: 0)).value, 0)
+    }
+    func testHottestCPUExcludesOtherLocationsAndStaleSamples() {
+        let sample: (String, ThermalLocation, Double, Double) -> ThermalSample = { key, location, value, uptime in
+            ThermalSensorCatalog.sample(ThermalSensor(key: key, label: key, location: location),
+                reading: SMCValueReading(value: value, status: .available, kernelStatus: 0), uptime: uptime)
+        }
+        let values = [sample("cpu1", .cpuZone, 50, 10), sample("cpu2", .cpuZone, 70, 10),
+                      sample("old", .cpuZone, 90, 0), sample("gpu", .gpuZone, 100, 10), sample("bat", .battery, 80, 10)]
+        XCTAssertEqual(ThermalSensorCatalog.hottestCPU(values, at: 10), 70)
+        XCTAssertNil(ThermalSensorCatalog.hottestCPU(values, at: 20))
+        XCTAssertEqual(values[0].status(at: 20), .stale)
+    }
+    func testHottestCPUExcludesUnvalidatedPerformanceKeys() {
+        let suspect = ThermalSensorCatalog.m4Pro.first { $0.key == "Tp01" }!
+        let sample = ThermalSensorCatalog.sample(suspect, reading: SMCValueReading(value: 40, status: .available, kernelStatus: 0))
+        XCTAssertNil(ThermalSensorCatalog.hottestCPU([sample], at: ProcessInfo.processInfo.systemUptime))
+    }
+
+    func testHottestCPUDoesNotUseBatteryFallback() {
+        let battery = ThermalSensorCatalog.sample(ThermalSensor(key: "TB1T", label: "Battery", location: .battery),
+            reading: SMCValueReading(value: 35, status: .available, kernelStatus: 0))
+        XCTAssertNil(ThermalSensorCatalog.hottestCPU([battery], at: ProcessInfo.processInfo.systemUptime))
+    }
+
     func testConnectionOpensAndReleasesObjects() {
         XCTAssertEqual(fake.opened, 1)
         XCTAssertEqual(fake.releases, [1, 2])

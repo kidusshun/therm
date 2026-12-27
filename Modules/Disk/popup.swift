@@ -82,24 +82,7 @@ internal class Popup: PopupWrapper {
     }
     
     private func initProcesses() -> NSView {
-        if self.numberOfProcesses == 0 {
-            let v = NSView()
-            self.processesView = v
-            return v
-        }
-        
-        let view: NSView = NSView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: self.processesHeight))
-        let separator = separatorView(localizedString("Top processes"), origin: NSPoint(x: 0, y: self.processesHeight-Constants.Popup.separatorHeight), width: self.frame.width)
-        let container: ProcessesView = ProcessesView(
-            frame: NSRect(x: 0, y: 0, width: self.frame.width, height: separator.frame.origin.y),
-            values: [(localizedString("Read"), self.readColor), (localizedString("Write"), self.writeColor)],
-            n: self.numberOfProcesses
-        )
-        self.processes = container
-        view.addSubview(separator)
-        view.addSubview(container)
-        self.processesView = view
-        return view
+        NSTextField(wrappingLabelWithString: "Per-process disk activity is unavailable in this view.")
     }
     
     // MARK: - callbacks
@@ -798,11 +781,8 @@ internal class DetailsView: NSStackView {
         container.orientation = .vertical
         container.spacing = 0
         
-        self.totalReadValueField = popupRow(container, title: "\(localizedString("Total read")):", value: "0 KB").1
-        self.totalWrittenValueField = popupRow(container, title: "\(localizedString("Total written")):", value: "0 KB").1
         
         self.fileSystemValueField = popupRow(container, title: "\(localizedString("File system")):", value: localizedString("Unknown")).1
-        self.connectionTypeValueField = popupRow(container, title: "\(localizedString("Connection type")):", value: localizedString("Unknown")).1
         
         self.totalReadValueField?.font = NSFont.systemFont(ofSize: 11, weight: .regular)
         self.totalWrittenValueField?.font = NSFont.systemFont(ofSize: 11, weight: .regular)
@@ -816,36 +796,7 @@ internal class DetailsView: NSStackView {
     }
     
     private func initSmart() -> NSView {
-        let view: NSView = NSView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: self.smartHeight))
-        view.widthAnchor.constraint(equalToConstant: view.bounds.width).isActive = true
-        view.heightAnchor.constraint(equalToConstant: view.bounds.height).isActive = true
-        let separator = separatorView("SMART", origin: NSPoint(x: 0, y: self.smartHeight-Constants.Popup.separatorHeight), width: self.frame.width)
-        let container: NSStackView = NSStackView(frame: NSRect(x: 0, y: 0, width: view.frame.width, height: separator.frame.origin.y))
-        container.orientation = .vertical
-        container.spacing = 0
-        
-        self.smartTotalReadValueField = popupRow(container, title: "\(localizedString("Total read")):", value: "0 KB").1
-        self.smartTotalWrittenValueField = popupRow(container, title: "\(localizedString("Total written")):", value: "0 KB").1
-        self.temperatureValueField = popupRow(container, title: "\(localizedString("Temperature")):", value: "\(temperature(0))").1
-        self.healthValueField = popupRow(container, title: "\(localizedString("Health")):", value: "0%").1
-        self.powerCyclesValueField = popupRow(container, title: "\(localizedString("Power cycles")):", value: "0").1
-        self.powerOnHoursValueField = popupRow(container, title: "\(localizedString("Power on hours")):", value: "0").1
-        self.criticalWarningValueField = popupRow(container, title: "\(localizedString("Critical warning")):", value: localizedString("Unknown")).1
-        self.availableSpareValueField = popupRow(container, title: "\(localizedString("Available spare")):", value: localizedString("Unknown")).1
-        
-        self.smartTotalReadValueField?.font = NSFont.systemFont(ofSize: 11, weight: .regular)
-        self.smartTotalWrittenValueField?.font = NSFont.systemFont(ofSize: 11, weight: .regular)
-        self.temperatureValueField?.font = NSFont.systemFont(ofSize: 11, weight: .regular)
-        self.healthValueField?.font = NSFont.systemFont(ofSize: 11, weight: .regular)
-        self.powerCyclesValueField?.font = NSFont.systemFont(ofSize: 11, weight: .regular)
-        self.powerOnHoursValueField?.font = NSFont.systemFont(ofSize: 11, weight: .regular)
-        self.criticalWarningValueField?.font = NSFont.systemFont(ofSize: 11, weight: .regular)
-        self.availableSpareValueField?.font = NSFont.systemFont(ofSize: 11, weight: .regular)
-        
-        view.addSubview(separator)
-        view.addSubview(container)
-        
-        return view
+        NSTextField(wrappingLabelWithString: "SMART data is unavailable in this view.")
     }
     
     public func update(stats: stats) {

@@ -223,21 +223,7 @@ internal class Popup: PopupWrapper {
     }
     
     private func initProcesses() -> NSView  {
-        if self.numberOfProcesses == 0 { return NSView() }
-        
-        let view: NSView = NSView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: self.processesHeight))
-        let separator = separatorView(localizedString("Top processes"), origin: NSPoint(x: 0, y: self.processesHeight-Constants.Popup.separatorHeight), width: self.frame.width)
-        let container: ProcessesView = ProcessesView(
-            frame: NSRect(x: 0, y: 0, width: self.frame.width, height: separator.frame.origin.y),
-            values: [(localizedString("Usage"), nil)],
-            n: self.numberOfProcesses
-        )
-        self.processes = container
-        
-        view.addSubview(separator)
-        view.addSubview(container)
-        
-        return view
+        NSTextField(wrappingLabelWithString: "Per-process memory is unavailable in this view.")
     }
     
     public func loadCallback(_ value: RAM_Usage) {

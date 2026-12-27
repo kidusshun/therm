@@ -1,3 +1,24 @@
+# Therm
+
+A read-only menu-bar monitor for Apple Silicon Macs. It shows how warm the Mac is, what is using it, and what may explain the warmth, and it keeps 24 hours of history, and 30 days of battery history, to look back through. Everything stays on the Mac: no network, account, helper or fan control.
+
+![The menu-bar panel, with sample data](docs/images/panel-dark.png)
+
+![Battery history in the details window, with sample data](docs/images/battery.png)
+
+```sh
+make package                  # builds build/package/Therm.app
+open build/package/Therm.app
+```
+
+Needs macOS 15 or later and Xcode. Temperatures are read on the M4 Pro; other chips show a dash for now.
+
+- [Interface](docs/INTERFACE.md): plain numbers first, with a graph behind every card
+- [What was measured, and what was not](docs/RELEASE_VALIDATION.md)
+- [Development](docs/DEVELOPMENT.md), [plan](IMPLEMENTATION_PLAN.md) and [product requirements](docs/THERM_PRD.md)
+
+Therm is an independent fork of [Stats](https://github.com/exelban/stats) by Serhiy Mytrovtsiy, under the same MIT license. The original Stats documentation follows. It describes Stats, not Therm.
+
 # Stats
 
 <a href="https://github.com/exelban/stats/releases"><p align="center"><img src="https://github.com/exelban/stats/raw/master/Stats/Supporting%20Files/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" width="120"></p></a>

@@ -127,7 +127,6 @@ public class ProcessView: NSStackView {
     private var hovered: Bool = false
     
     private var imageView: NSImageView = NSImageView()
-    private var killView: NSButton = NSButton()
     private var labelView: LabelField = {
         let view = LabelField()
         view.cell?.truncatesLastVisibleLine = true
@@ -169,20 +168,7 @@ public class ProcessView: NSStackView {
         let iconSize: CGFloat = self.detailed ? 18 : 12
         self.imageView.translatesAutoresizingMaskIntoConstraints = false
         self.imageView.imageScaling = .scaleProportionallyDown
-        self.killView.bezelStyle = .regularSquare
-        self.killView.translatesAutoresizingMaskIntoConstraints = false
-        self.killView.imageScaling = .scaleNone
-        self.killView.image = iconFromSymbol(name: "xmark", scale: .small)
-        self.killView.contentTintColor = .secondaryLabelColor
-        self.killView.isBordered = false
-        self.killView.action = #selector(self.kill)
-        self.killView.target = self
-        self.killView.toolTip = localizedString("Kill process")
-        self.killView.focusRingType = .none
-        self.killView.isHidden = true
-        self.killView.isEnabled = false
         imageBox.addSubview(self.imageView)
-        imageBox.addSubview(self.killView)
         
         if self.detailed {
             let process = NSStackView()
@@ -225,10 +211,6 @@ public class ProcessView: NSStackView {
             self.imageView.centerYAnchor.constraint(equalTo: imageBox.centerYAnchor),
             self.imageView.widthAnchor.constraint(equalToConstant: iconSize),
             self.imageView.heightAnchor.constraint(equalToConstant: iconSize),
-            self.killView.centerXAnchor.constraint(equalTo: self.imageView.centerXAnchor),
-            self.killView.centerYAnchor.constraint(equalTo: self.imageView.centerYAnchor),
-            self.killView.widthAnchor.constraint(equalToConstant: iconSize),
-            self.killView.heightAnchor.constraint(equalToConstant: iconSize),
             self.labelView.heightAnchor.constraint(equalToConstant: 16)
         ])
         
@@ -311,17 +293,12 @@ public class ProcessView: NSStackView {
     public override func mouseEntered(with: NSEvent) {
         guard !self.header else { return }
         self.hovered = true
-        if self.lock {
-            self.imageView.isHidden = true
-            self.killView.isHidden = false
-        }
         self.needsDisplay = true
     }
     
     public override func mouseExited(with: NSEvent) {
         self.hovered = false
         self.imageView.isHidden = false
-        self.killView.isHidden = true
         self.needsDisplay = true
     }
     
@@ -346,7 +323,6 @@ public class ProcessView: NSStackView {
         }
         self.pid = process.pid
         self.pidView?.stringValue = "\(process.pid)"
-        self.killView.isEnabled = process.pid > 0
         if let usage {
             let value = usage.value.isFinite ? min(max(usage.value, 0), 1) : 0
             self.bar?.setValue(ColorValue(value, color: usage.color))
@@ -364,7 +340,6 @@ public class ProcessView: NSStackView {
         self.bar?.setValue(ColorValue(0))
         self.bar?.toolTip = nil
         self.imageView.image = nil
-        self.killView.isEnabled = false
         self.pid = nil
         self.setLock(false)
         self.toolTip = symbol
@@ -372,8 +347,7 @@ public class ProcessView: NSStackView {
     
     fileprivate func setLock(_ state: Bool) {
         self.lock = state && self.pid != nil
-        self.imageView.isHidden = self.lock
-        self.killView.isHidden = !self.lock
+        self.imageView.isHidden = false
         self.needsDisplay = true
     }
     
@@ -381,10 +355,5 @@ public class ProcessView: NSStackView {
         self.colorViews[idx]?.setColor(color)
     }
     
-    @objc private func kill() {
-        if let pid = self.pid, pid > 0 {
-            _ = syncShell("kill -9 \(pid)")
-            self.clear()
-        }
-    }
+
 }

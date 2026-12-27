@@ -11,6 +11,7 @@
 
 import Cocoa
 import Kit
+import ThermMonitoring
 
 public struct stats: Codable {
     var read: Int64 = 0
@@ -82,12 +83,10 @@ public struct drive: Codable {
         Store.shared.bool(key: "Disk_\(self.uuid)_popup", defaultValue: true)
     }
     
-    public func remote() -> String {
-        return "\(self.uuid),\(self.size),\(self.size-self.free),\(self.free),\(self.activity.read),\(self.activity.write)"
-    }
+
 }
 
-public class Disks: Codable, RemoteType {
+public class Disks: Codable {
     private var queue: DispatchQueue = DispatchQueue(label: "eu.exelban.Stats.Disk.SynchronizedArray")
     private var _array: [drive] = []
     public var array: [drive] {
@@ -161,18 +160,7 @@ public class Disks: Codable, RemoteType {
         self.array[idx].smart = smart
     }
     
-    public func remote() -> Data? {
-        let arr = self.array.filter({ !$0.removable })
-        var string = "\(arr.count),"
-        for (i, v) in arr.enumerated() {
-            string += v.remote()
-            if i != self.array.count {
-                string += ","
-            }
-        }
-        string += "$"
-        return string.data(using: .utf8)
-    }
+
 }
 
 public struct Disk_process: Process_p, Codable {
@@ -210,13 +198,8 @@ public class Disk: Module {
     private let popupView: Popup = Popup(.disk)
     private let settingsView: Settings = Settings(.disk)
     private let portalView: Portal = Portal(.disk, height: 120)
-    private let notificationsView: Notifications = Notifications(.disk)
     private let previewView: Preview = Preview(.disk)
     
-    private var capacityReader: CapacityReader?
-    private var activityReader: ActivityReader?
-    private var processReader: ProcessReader?
-    private var smartReader: SMARTReader?
     
     private var selectedDisk: String = ""
     
@@ -224,9 +207,7 @@ public class Disk: Module {
         Store.shared.string(key: "\(self.name)_textWidgetValue", defaultValue: "$capacity.free/$capacity.total")
     }
     
-    private var systemWidgetsUpdatesState: Bool {
-        self.userDefaults?.bool(forKey: "systemWidgetsUpdates_state") ?? false
-    }
+
     
     private var mainColor: NSColor {
         SColor.fromString(Store.shared.string(key: "\(self.name)_mainColor", defaultValue: SColor.secondBlue.key)).additional as! NSColor
@@ -238,58 +219,13 @@ public class Disk: Module {
             popup: self.popupView,
             settings: self.settingsView,
             portal: self.portalView,
-            notifications: self.notificationsView,
             preview: self.previewView
         )
         guard self.available else { return }
         
-        self.capacityReader = CapacityReader(.disk) { [weak self] value in
-            if let value {
-                self?.capacityCallback(value)
-            }
-        }
-        self.activityReader = ActivityReader(.disk) { [weak self] value in
-            if let value {
-                self?.activityCallback(value)
-            }
-        }
-        self.processReader = ProcessReader(.disk) { [weak self] value in
-            if let list = value {
-                self?.popupView.processCallback(list)
-                self?.previewView.processCallback(list)
-            }
-        }
-        self.smartReader = SMARTReader(.disk) { [weak self] value in
-            if let value {
-                self?.SMARTCallback(value)
-            }
-        }
-        
-        self.selectedDisk = Store.shared.string(key: "\(ModuleType.disk.stringValue)_disk", defaultValue: self.selectedDisk)
-        
-        self.settingsView.selectedDiskHandler = { [weak self] value in
-            self?.selectedDisk = value
-            self?.capacityReader?.read()
-        }
-        self.settingsView.callback = { [weak self] in
-            self?.capacityReader?.read()
-            self?.smartReader?.read()
-        }
-        self.settingsView.setInterval = { [weak self] value in
-            self?.capacityReader?.setInterval(value)
-        }
-        self.settingsView.setSMARTInterval = { [weak self] value in
-            self?.smartReader?.setInterval(value)
-        }
-        self.settingsView.callbackWhenUpdateNumberOfProcesses = { [weak self] in
-            self?.popupView.numberOfProcessesUpdated()
-            self?.previewView.numberOfProcessesUpdated()
-            DispatchQueue.global(qos: .background).async {
-                self?.processReader?.read()
-            }
-        }
-        
-        self.setReaders([self.capacityReader, self.activityReader, self.processReader, self.smartReader])
+        self.settingsView.callback = { [weak self] in self?.refreshMonitoringPresentation() }
+        self.selectedDisk = "Startup volume"
+        self.settingsView.selectedDiskHandler = { [weak self] _ in self?.refreshMonitoringPresentation() }
     }
     
     private func capacityCallback(_ value: Disks) {
@@ -306,7 +242,6 @@ public class Disk: Module {
         }
         
         self.portalView.utilizationCallback(d)
-        self.notificationsView.utilizationCallback(d.percentage)
         
         self.menuBar.widgets.filter{ $0.isActive }.forEach { (w: SWidget) in
             switch w.item {
@@ -357,9 +292,7 @@ public class Disk: Module {
             }
         }
         
-        if self.systemWidgetsUpdatesState {
-            SystemWidgetUpdates.shared.update(d, key: "Disk@CapacityReader", kinds: [Disk_entry.kind, "UnitedWidget"], defaults: self.userDefaults)
-        }
+
     }
     
     private func activityCallback(_ value: Disks) {
@@ -382,9 +315,6 @@ public class Disk: Module {
                 widget.setValue(input: d.activity.read, output: d.activity.write)
             case let widget as NetworkChart:
                 widget.setValue(upload: Double(d.activity.write), download: Double(d.activity.read))
-                if self.capacityReader?.interval != 1 {
-                    self.settingsView.setUpdateInterval(value: 1)
-                }
             default: break
             }
         }
@@ -398,4 +328,30 @@ public class Disk: Module {
         })
         self.previewView.smartCallback(value)
     }
+    public override func consume(_ snapshot: MetricSnapshot) {
+        let capacityChanged = changed(snapshot[.diskCapacity])
+        let ioChanged = changed(snapshot[.diskIO])
+        guard capacityChanged || ioChanged else { return }
+        let time = ProcessInfo.processInfo.systemUptime
+        guard let capacity = snapshot.diskCapacity.currentValue(at: time) else { setMonitoringAvailable(false); return }
+        var volume = drive()
+        volume.uuid = "startup"; volume.mediaName = "Startup capacity · system I/O"; volume.BSDName = "/"; volume.root = true
+        volume.path = URL(fileURLWithPath: "/")
+        volume.size = Int64(clamping: capacity.totalBytes); volume.free = Int64(clamping: capacity.availableBytes)
+        let disks = Disks()
+        if let rates = snapshot.diskIO.currentValue(at: time) {
+            volume.activity.read = Int64(min(Double(Int64.max - 1024), rates.readBytesPerSecond))
+            volume.activity.write = Int64(min(Double(Int64.max - 1024), rates.writeBytesPerSecond))
+            disks.append(volume)
+            if capacityChanged { self.capacityCallback(disks) }
+            if ioChanged { self.activityCallback(disks) }
+            setMonitoringAvailable(true)
+        } else {
+            disks.append(volume)
+            if capacityChanged { self.capacityCallback(disks) }
+            setMonitoringAvailable(false)
+        }
+    }
+
+
 }

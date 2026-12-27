@@ -1,4 +1,10 @@
+excluded:
+  - .build
+  - build
+
 disabled_rules:
+  # Lossy decoding is intended: a name with one bad byte is still worth showing.
+  - optional_data_string_conversion
   - force_cast # todo
   - type_name # todo
   - cyclomatic_complexity # todo

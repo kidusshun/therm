@@ -84,7 +84,10 @@ public class NextLog {
             self.writer = StderrOutputStream()
         case .file:
             let fm = FileManager.default
-            let fileURL = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("log.txt")
+            let directory = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent(AppIdentity.name, isDirectory: true)
+            try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            let fileURL = directory.appendingPathComponent("Therm.log")
             
             if !fm.fileExists(atPath: fileURL.path) {
                 try? Data("".utf8).write(to: fileURL)

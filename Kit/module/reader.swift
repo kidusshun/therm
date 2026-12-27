@@ -93,10 +93,6 @@ open class Reader<T: Codable>: NSObject, ReaderInternal_p {
         
         super.init()
         DB.shared.setup(T.self, "\(module.stringValue)@\(self.name)")
-        if let lastValue = DB.shared.findOne(T.self, key: "\(module.stringValue)@\(self.name)") {
-            self.value = lastValue
-            callback(lastValue)
-        }
         self.setup()
         
         debug("Successfully initialize reader", log: self.log)
@@ -115,10 +111,9 @@ open class Reader<T: Codable>: NSObject, ReaderInternal_p {
     public func callback(_ value: T?) {
         let moduleKey = "\(self.module.stringValue)@\(self.name)"
         self.value = value
+        self.callbackHandler(value)
         if let value {
             self.recordHistory(value)
-            self.callbackHandler(value)
-            SystemStats.shared.send(key: moduleKey, value: value)
             if let ts = self.lastDBWrite, let interval = self.interval, Date().timeIntervalSince(ts) > interval * 10 {
                 DB.shared.insert(key: moduleKey, value: value)
                 self.lastDBWrite = Date()

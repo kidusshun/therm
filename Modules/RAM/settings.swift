@@ -83,31 +83,7 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
     
     public func load(widgets: [widget_t]) {
         self.subviews.forEach{ $0.removeFromSuperview() }
-        
-        self.addArrangedSubview(PreferencesSection([
-            PreferencesRow(localizedString("Update interval"), component: selectView(
-                action: #selector(self.changeUpdateInterval),
-                items: ReaderUpdateIntervals,
-                selected: "\(self.updateIntervalValue)"
-            )),
-            PreferencesRow(localizedString("Update interval for top processes"), component: selectView(
-                action: #selector(self.changeUpdateTopInterval),
-                items: ReaderUpdateIntervals,
-                selected: "\(self.updateTopIntervalValue)"
-            ))
-        ]))
-        
-        self.addArrangedSubview(PreferencesSection([
-            PreferencesRow(localizedString("Combined processes"), component: switchView(
-                action: #selector(toggleCombinedProcesses),
-                state: self.combinedProcessesState
-            )),
-            PreferencesRow(localizedString("Number of top processes"), component: selectView(
-                action: #selector(changeNumberOfProcesses),
-                items: NumbersOfProcesses.map{ KeyValue_t(key: "\($0)", value: "\($0)") },
-                selected: "\(self.numberOfProcesses)"
-            ))
-        ]))
+
         
         if !widgets.filter({ $0 == .barChart }).isEmpty {
             self.addArrangedSubview(PreferencesSection([

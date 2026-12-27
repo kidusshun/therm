@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import ThermMonitoring
 
 public struct module_c {
     public var name: String
@@ -88,7 +89,6 @@ open class Module {
         get { Store.shared.int(key: "\(self.name)_position", defaultValue: 0) }
         set { Store.shared.set(key: "\(self.name)_position", value: newValue) }
     }
-    public var userDefaults: UserDefaults? = UserDefaults(suiteName: "\(Bundle.main.object(forInfoDictionaryKey: "TeamId") as! String).eu.exelban.Stats.widgets")
     
     public var popupKeyboardShortcut: [UInt16] { self.popupView?.keyboardShortcut ?? [] }
     
@@ -104,6 +104,9 @@ open class Module {
     private var readers: [Reader_p] = []
     private var popupVisible = false
     private var settingsVisible = false
+    private var latestSnapshot: MetricSnapshot?
+    private var presentedUpdates: [MetricID: MetricUpdate] = [:]
+    private var monitoringMasks: [NSView: NSView] = [:]
     
     private var pauseState: Bool {
         get { Store.shared.bool(key: "pause", defaultValue: false) }
@@ -130,7 +133,6 @@ open class Module {
         self.menuBar = MenuBar(moduleName: self.config.name)
         self.available = self.isAvailable()
         self.enabled = Store.shared.bool(key: "\(self.config.name)_state", defaultValue: self.config.defaultState)
-        self.userDefaults?.set(self.enabled, forKey: "\(self.config.name)_state")
         
         if !self.available {
             debug("Module is not available", log: self.log)
@@ -208,10 +210,10 @@ open class Module {
         
         self.enabled = true
         Store.shared.set(key: "\(self.config.name)_state", value: true)
-        self.userDefaults?.set(true, forKey: "\(self.config.name)_state")
         self.startReaders()
         self.menuBar.enable()
         self.window?.setState(self.enabled)
+        self.refreshMonitoringPresentation()
         debug("Module enabled", log: self.log)
     }
     
@@ -222,7 +224,6 @@ open class Module {
         self.enabled = false
         if !self.pauseState { // omit saving the disable state when toggle by pause, need for resume state restoration
             Store.shared.set(key: "\(self.config.name)_state", value: false)
-            self.userDefaults?.set(false, forKey: "\(self.config.name)_state")
         }
         self.readers.forEach {
             $0.lock()
@@ -237,6 +238,38 @@ open class Module {
     
     public func setReaders(_ list: [Reader_p?]) {
         self.readers = list.filter({ $0 != nil }).map({ $0! as Reader_p })
+    }
+
+    // Production modules receive immutable measurements; they do not own acquisition readers.
+    public func updateSnapshot(_ snapshot: MetricSnapshot) {
+        latestSnapshot = snapshot
+        if enabled { consume(snapshot.invalidatingExpired(at: ProcessInfo.processInfo.systemUptime)) }
+    }
+    open func consume(_ snapshot: MetricSnapshot) {}
+
+    public func changed(_ update: MetricUpdate) -> Bool {
+        guard presentedUpdates[update.id] != update else { return false }
+        presentedUpdates[update.id] = update
+        return true
+    }
+    public func refreshMonitoringPresentation() {
+        presentedUpdates = [:]
+        if let latestSnapshot { updateSnapshot(latestSnapshot) }
+    }
+
+    public func setMonitoringAvailable(_ available: Bool) {
+        let menuHosts: [NSView] = [menuBar.view] + menuBar.widgets.map { $0.item }
+        let hosts = menuHosts + [popupView, portal, previewView].compactMap { $0 }
+        for host in hosts {
+            if available {
+                monitoringMasks.removeValue(forKey: host)?.removeFromSuperview()
+            } else {
+                let mask = monitoringMasks[host] ?? MonitoringUnavailableView(frame: host.bounds, compact: menuHosts.contains { $0 === host })
+                mask.frame = host.bounds
+                host.addSubview(mask, positioned: .above, relativeTo: nil)
+                monitoringMasks[host] = mask
+            }
+        }
     }
     
     // determine if module is available (can be overrided in module)
@@ -261,12 +294,14 @@ open class Module {
     // call when popup appear/disappear
     private func popupVisibilityCallback(_ state: Bool) {
         self.popupVisible = state
+        if state { self.refreshMonitoringPresentation() }
         self.updateReaderVisibility()
     }
     
     @objc private func listenForWindowOpen(_ notification: Notification) {
         guard let state = notification.userInfo?["state"] as? Bool else { return }
         self.settingsVisible = state && (notification.userInfo?["module"] as? String == self.config.name)
+        if self.settingsVisible { self.refreshMonitoringPresentation() }
         self.updateReaderVisibility()
     }
     
@@ -396,4 +431,17 @@ open class Module {
             NotificationCenter.default.post(name: .toggleModule, object: nil, userInfo: ["module": self.config.name, "state": true])
         }
     }
+}
+
+private final class MonitoringUnavailableView: NSView {
+    init(frame: NSRect, compact: Bool) {
+        super.init(frame: frame)
+        autoresizingMask = [.width, .height]
+        let label = NSTextField(labelWithString: compact ? "—" : "Reading unavailable")
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([label.centerXAnchor.constraint(equalTo: centerXAnchor), label.centerYAnchor.constraint(equalTo: centerYAnchor)])
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func draw(_ dirtyRect: NSRect) { NSColor.windowBackgroundColor.setFill(); bounds.fill() }
 }

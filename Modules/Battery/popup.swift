@@ -47,7 +47,7 @@ internal class Popup: PopupWrapper {
     private let usageCache = PopupCache<Battery_Usage>()
     
     private var numberOfProcesses: Int {
-        Store.shared.int(key: "\(self.title)_processes", defaultValue: 8)
+        min(5, max(0, Store.shared.int(key: "\(self.title)_processes", defaultValue: 5)))
     }
     private var processesHeight: CGFloat {
         (Constants.Popup.processHeight*CGFloat(self.numberOfProcesses)) + (self.numberOfProcesses == 0 ? 0 : Constants.Popup.separatorHeight + 22)
@@ -273,7 +273,8 @@ internal class Popup: PopupWrapper {
         
         let view: NSView = NSView(frame: NSRect(x: 0, y: 0, width: self.frame.width, height: self.processesHeight))
         view.heightAnchor.constraint(equalToConstant: view.bounds.height).isActive = true
-        let separator = separatorView(localizedString("Top processes"), origin: NSPoint(x: 0, y: self.processesHeight-Constants.Popup.separatorHeight), width: self.frame.width)
+        let separator = separatorView(localizedString("Top CPU processes"), origin: NSPoint(x: 0, y: self.processesHeight-Constants.Popup.separatorHeight), width: self.frame.width)
+        separator.toolTip = "CPU usage: 100% means one CPU core"
         let container: ProcessesView = ProcessesView(
             frame: NSRect(x: 0, y: 0, width: self.frame.width, height: separator.frame.origin.y),
             values: [(localizedString("Usage"), nil)],
@@ -370,19 +371,30 @@ internal class Popup: PopupWrapper {
         } else {
             self.temperatureField?.stringValue = localizedString("Unavailable")
         }
+        if value.unavailableFields.contains("capacity") {
+            self.levelField?.toolTip = nil
+            self.maxCapacityField?.stringValue = "—"
+            self.designedCapacityField?.stringValue = "—"
+        }
+        for (key, field) in [("power", self.powerField), ("current", self.currentField), ("voltage", self.voltageField),
+                             ("health", self.healthField), ("cycles", self.cyclesField)] where value.unavailableFields.contains(key) {
+            field?.stringValue = "—"
+        }
+        self.barView.isHidden = value.unavailableFields.contains("health")
+        if value.unavailableFields.contains("adapter") {
+            [self.adapterPowerField, self.adapterCurrentField, self.adapterVoltageField].forEach { $0?.stringValue = "—"; $0?.toolTip = nil }
+        }
+
     }
     
     public func processCallback(_ list: [TopProcess]) {
         DispatchQueue.main.async(execute: {
-            if !(self.window?.isVisible ?? false) && self.processesInitialized {
-                return
-            }
             let list = list.map { $0 }
             if list.count != self.processes?.count { self.processes?.clear() }
             
             for i in 0..<list.count {
                 let process = list[i]
-                self.processes?.set(i, process, ["\(process.usage)%"])
+                self.processes?.set(i, process, ["\(process.usage.roundTo(decimalPlaces: 1))%"])
             }
             
             self.processesInitialized = true
@@ -620,6 +632,10 @@ internal class BatteryStatus: NSStackView {
                 symbol = "powerplug.fill"
             } else if value.optimizedChargingEngaged {
                 text = localizedString("On hold")
+                color = .systemGray
+                symbol = "powerplug.fill"
+            } else {
+                text = localizedString("Plugged in")
                 color = .systemGray
                 symbol = "powerplug.fill"
             }

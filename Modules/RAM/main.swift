@@ -11,8 +11,11 @@
 
 import Cocoa
 import Kit
+import ThermMonitoring
 
-public struct RAM_Usage: Codable, RemoteType {
+
+
+public struct RAM_Usage: Codable {
     var total: Double
     var used: Double
     var free: Double
@@ -30,15 +33,13 @@ public struct RAM_Usage: Codable, RemoteType {
     
     var swapins: Int64
     var swapouts: Int64
+    var unavailableFields: Set<String> = []
     
     public var usage: Double {
         get { Double((self.total - self.free) / self.total) }
     }
     
-    public func remote() -> Data? {
-        let string = "\(self.total),\(self.used),\(self.pressure.level),\(self.swap.used)$"
-        return string.data(using: .utf8)
-    }
+
 }
 
 public struct Swap: Codable {
@@ -56,11 +57,8 @@ public class RAM: Module {
     private let popupView: Popup
     private let settingsView: Settings
     private let portalView: Portal
-    private let notificationsView: Notifications
     private let previewView: Preview
     
-    private var usageReader: UsageReader? = nil
-    private var processReader: ProcessReader? = nil
     
     private var splitValueState: Bool {
         return Store.shared.bool(key: "\(self.config.name)_splitValue", defaultValue: false)
@@ -94,15 +92,12 @@ public class RAM: Module {
         Store.shared.string(key: "\(self.name)_textWidgetValue", defaultValue: "$mem.used/$mem.total ($pressure.value)")
     }
     
-    private var systemWidgetsUpdatesState: Bool {
-        self.userDefaults?.bool(forKey: "systemWidgetsUpdates_state") ?? false
-    }
+
     
     public init() {
         self.settingsView = Settings(.RAM)
         self.popupView = Popup(.RAM)
         self.portalView = Portal(.RAM, height: 80)
-        self.notificationsView = Notifications(.RAM)
         self.previewView = Preview(.RAM)
         
         super.init(
@@ -110,41 +105,16 @@ public class RAM: Module {
             popup: self.popupView,
             settings: self.settingsView,
             portal: self.portalView,
-            notifications: self.notificationsView,
             preview: self.previewView
         )
         guard self.available else { return }
         
-        self.settingsView.callback = { [weak self] in
-            self?.usageReader?.read()
-        }
-        self.settingsView.setInterval = { [weak self] value in
-            self?.processReader?.read()
-            self?.usageReader?.setInterval(value)
-        }
-        self.settingsView.setTopInterval = { [weak self] value in
-            self?.processReader?.setInterval(value)
-        }
-        
-        self.usageReader = UsageReader(.RAM) { [weak self] value in
-            self?.loadCallback(value)
-        }
-        self.processReader = ProcessReader(.RAM) { [weak self] value in
-            if let list = value {
-                self?.popupView.processCallback(list)
-                self?.previewView.processCallback(list)
-            }
-        }
-        
+        self.settingsView.callback = { [weak self] in self?.refreshMonitoringPresentation() }
         self.settingsView.callbackWhenUpdateNumberOfProcesses = { [weak self] in
             self?.popupView.numberOfProcessesUpdated()
             self?.previewView.numberOfProcessesUpdated()
-            DispatchQueue.global(qos: .background).async {
-                self?.processReader?.read()
-            }
+            self?.refreshMonitoringPresentation()
         }
-        
-        self.setReaders([self.usageReader, self.processReader])
     }
     
     private func loadCallback(_ raw: RAM_Usage?) {
@@ -152,7 +122,6 @@ public class RAM: Module {
         
         self.popupView.loadCallback(value)
         self.portalView.callback(value)
-        self.notificationsView.loadCallback(value)
         self.previewView.loadCallback(value)
         
         let total: Double = value.total == 0 ? 1 : value.total
@@ -199,6 +168,10 @@ public class RAM: Module {
                 pairs.forEach { pair in
                     var replacement: String? = nil
                     
+                    if pair.key == "$mem", value.unavailableFields.contains(pair.value) {
+                        text = text.replacingOccurrences(of: "\(pair.key).\(pair.value)", with: "—")
+                        return
+                    }
                     switch pair.key {
                     case "$mem":
                         switch pair.value {
@@ -242,8 +215,25 @@ public class RAM: Module {
             }
         }
         
-        if self.systemWidgetsUpdatesState {
-            SystemWidgetUpdates.shared.update(value, key: "RAM@UsageReader", kinds: [RAM_entry.kind, "UnitedWidget"], defaults: self.userDefaults)
-        }
+
     }
+    public override func consume(_ snapshot: MetricSnapshot) {
+        guard changed(snapshot[.memory]) else { return }
+        let time = ProcessInfo.processInfo.systemUptime
+        guard let value = snapshot.memory.currentValue(at: time), let swap = value.swap, let pressure = value.pressure else {
+            setMonitoringAvailable(false); return
+        }
+        setMonitoringAvailable(true)
+        let level = pressure == .normal ? 1 : pressure == .warning ? 2 : 4
+        let nativePressure: RAMPressure = pressure == .normal ? .normal : pressure == .warning ? .warning : .critical
+        var usage = RAM_Usage(total: Double(value.totalBytes), used: Double(value.usedBytes), free: Double(value.totalBytes - value.usedBytes),
+                              active: Double(value.activeBytes), inactive: Double(value.inactiveBytes), wired: Double(value.wiredBytes),
+                              compressed: Double(value.compressedBytes), app: Double(value.appBytes), cache: Double(value.cachedBytes),
+                              swap: Swap(total: Double(swap.totalBytes), used: Double(swap.usedBytes), free: Double(swap.totalBytes - swap.usedBytes)),
+                              pressure: Pressure(level: level, value: nativePressure), swapins: 0, swapouts: 0)
+        usage.unavailableFields = ["swapins", "swapouts"]
+        self.loadCallback(usage)
+    }
+
+
 }

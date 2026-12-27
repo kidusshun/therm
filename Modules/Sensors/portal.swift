@@ -64,6 +64,7 @@ public class Portal: PortalWrapper {
     }
     
     private func formattedValue(_ sensor: Sensor_p) -> String {
+        guard sensor.availability == .available else { return "— (\(sensor.availability.rawValue))" }
         if let fan = sensor as? Fan {
             return self.fanValueState == .percentage ? "\(fan.percentage)%" : fan.formattedValue
         }

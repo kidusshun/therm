@@ -53,7 +53,7 @@ internal class Portal: PortalWrapper {
             self.batteryView.setValue(abs(value.level), connected: !value.isBatteryPowered, charging: value.isCharging)
             
             self.levelField?.stringValue = "\(Int(abs(value.level) * 100))%"
-            self.levelField?.toolTip = "\(value.currentCapacity) mAh"
+            self.levelField?.toolTip = value.unavailableFields.contains("capacity") ? nil : "\(value.currentCapacity) mAh"
             
             var status: String = localizedString("Charging")
             var color: NSColor = .systemGreen
@@ -71,7 +71,7 @@ internal class Portal: PortalWrapper {
             self.statusField?.stringValue = status
             self.statusField?.textColor = color
             
-            self.healthField?.stringValue = "\(value.health)%"
+            self.healthField?.stringValue = value.unavailableFields.contains("health") ? "—" : "\(value.health)%"
         })
     }
 }

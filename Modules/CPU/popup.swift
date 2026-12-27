@@ -86,7 +86,7 @@ internal class Popup: PopupWrapper {
     private var initializedProcesses: Bool = false
     
     private let loadCache = PopupCache<CPU_Load>()
-    private let temperatureCache = PopupCache<Double>()
+    private let temperatureCache = PopupCache<(value: Double?, uptime: TimeInterval, maximumAge: TimeInterval)>()
     private let frequencyCache = PopupCache<CPU_Frequency>()
     private let limitCache = PopupCache<CPU_Limit>()
     private let averageCache = PopupCache<CPU_AverageLoad>()
@@ -115,7 +115,7 @@ internal class Popup: PopupWrapper {
     private var processesView: NSView? = nil
     
     private var numberOfProcesses: Int {
-        Store.shared.int(key: "\(self.title)_processes", defaultValue: 8)
+        min(5, max(0, Store.shared.int(key: "\(self.title)_processes", defaultValue: 5)))
     }
     private var processesHeight: CGFloat {
         (self.processHeight*CGFloat(self.numberOfProcesses)) + (self.numberOfProcesses == 0 ? 0 : Constants.Popup.separatorHeight + 22)
@@ -212,7 +212,7 @@ internal class Popup: PopupWrapper {
         usage.addSubview(self.circle!)
         
         self.temperatureCircle = PieChartView(frame: NSRect(x: 0, y: 0, width: temperature.frame.width, height: temperature.frame.height))
-        self.temperatureCircle!.toolTip = localizedString("CPU temperature")
+        self.temperatureCircle!.toolTip = localizedString("CPU hottest thermal zone")
         (self.temperatureCircle! as NSView).isHidden = true
         temperature.addSubview(self.temperatureCircle!)
         
@@ -435,17 +435,25 @@ internal class Popup: PopupWrapper {
         self.lineChart?.display()
     }
     
-    public func temperatureCallback(_ value: Double?) {
-        guard let value else { return }
-        self.apply(value, to: self.temperatureCache, render: self.renderTemperature)
+    public func temperatureCallback(_ value: Double?, acquiredAt: TimeInterval = ProcessInfo.processInfo.systemUptime, maximumAge: TimeInterval = 5) {
+        self.apply((value, acquiredAt, maximumAge), to: self.temperatureCache, render: self.renderTemperature)
     }
-    
-    private func renderTemperature(_ value: Double) {
+
+    private func renderTemperature(_ sample: (value: Double?, uptime: TimeInterval, maximumAge: TimeInterval)) {
+        let age = ProcessInfo.processInfo.systemUptime - sample.uptime
+        guard let value = sample.value, age >= 0, age <= sample.maximumAge else {
+            self.temperatureCache.value = nil
+            self.temperatureCircle?.isHidden = false
+            self.temperatureCircle?.setValue(0)
+            self.temperatureCircle?.setText("—")
+            self.temperatureCircle?.toolTip = "CPU temperature unavailable"
+            return
+        }
         if let view = self.temperatureCircle, (view as NSView).isHidden {
             view.isHidden = false
         }
         
-        self.temperatureCircle?.toolTip = "\(localizedString("CPU temperature")): \(temperature(value))"
+        self.temperatureCircle?.toolTip = "\(localizedString("CPU hottest thermal zone")): \(temperature(value))"
         self.temperatureCircle?.setValue(value/100)
         self.temperatureCircle?.setText(temperature(value))
         self.temperatureCircle?.display()
@@ -494,15 +502,12 @@ internal class Popup: PopupWrapper {
         guard let list else { return }
         
         DispatchQueue.main.async(execute: {
-            if !(self.window?.isVisible ?? false) && self.initializedProcesses {
-                return
-            }
             let list = list.map { $0 }
             if list.count != self.processes?.count { self.processes?.clear() }
             
             for i in 0..<list.count {
                 let process = list[i]
-                self.processes?.set(i, process, ["\(process.usage)%"])
+                self.processes?.set(i, process, [String(format: "%.1f%%", process.usage)])
             }
             
             self.initializedProcesses = true

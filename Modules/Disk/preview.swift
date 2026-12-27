@@ -260,50 +260,16 @@ internal class Preview: PreviewWrapper {
         
         self.readSpeedValueField = previewRow(view, color: self.readColor, title: "\(localizedString("Read")):", value: "0 KB/s")
         self.writeSpeedValueField = previewRow(view, color: self.writeColor, title: "\(localizedString("Write")):", value: "0 KB/s")
-        self.totalReadValueField = previewRow(view, title: "\(localizedString("Total read")):", value: "0 KB")
-        self.totalWrittenValueField = previewRow(view, title: "\(localizedString("Total written")):", value: "0 KB")
-        self.modelValueField = previewRow(view, title: "\(localizedString("Model")):", value: localizedString("Unknown"))
-        self.connectionTypeValueField = previewRow(view, title: "\(localizedString("Connection type")):", value: localizedString("Unknown"))
-        self.bsdNameValueField = previewRow(view, title: "\(localizedString("BSD name")):", value: localizedString("Unknown"))
-        self.encryptedValueField = previewRow(view, title: "\(localizedString("Encrypted")):", value: localizedString("No"))
-        self.writableValueField = previewRow(view, title: "\(localizedString("Writable")):", value: localizedString("Yes"))
         
         return view
     }
     
     private func smartView() -> NSView {
-        let view = NSStackView()
-        view.orientation = .vertical
-        view.distribution = .fillEqually
-        view.spacing = 2
-        
-        self.smartTotalReadValueField = previewRow(view, title: "\(localizedString("Total read")):", value: "0 KB")
-        self.smartTotalWrittenValueField = previewRow(view, title: "\(localizedString("Total written")):", value: "0 KB")
-        self.temperatureValueField = previewRow(view, title: "\(localizedString("Temperature")):", value: "\(temperature(0))")
-        self.healthValueField = previewRow(view, title: "\(localizedString("Health")):", value: "0%")
-        self.powerCyclesValueField = previewRow(view, title: "\(localizedString("Power cycles")):", value: "0")
-        self.powerOnHoursValueField = previewRow(view, title: "\(localizedString("Power on hours")):", value: "0")
-        self.criticalWarningValueField = previewRow(view, title: "\(localizedString("Critical warning")):", value: localizedString("Unknown"))
-        self.availableSpareValueField = previewRow(view, title: "\(localizedString("Available spare")):", value: localizedString("Unknown"))
-        self.unsafeShutdownsValueField = previewRow(view, title: "\(localizedString("Unsafe shutdowns")):", value: localizedString("Unknown"))
-        self.mediaErrorsValueField = previewRow(view, title: "\(localizedString("Media errors")):", value: localizedString("Unknown"))
-        
-        return view
+        NSTextField(wrappingLabelWithString: "SMART data is unavailable in this view.")
     }
     
     private func topProcesses() -> NSView {
-        let view = ProcessesView(
-            values: [(localizedString("Read"), self.readColor), (localizedString("Write"), self.writeColor)],
-            n: self.numberOfProcesses,
-            showPID: true
-        )
-        self.processes = view
-        
-        let section = PreferencesSection(title: localizedString("Top processes"), [view])
-        section.isHidden = self.numberOfProcesses == 0
-        self.processesSection = section
-        
-        return section
+        NSTextField(wrappingLabelWithString: "Per-process disk activity is unavailable in this view.")
     }
     
     public func numberOfProcessesUpdated() {
@@ -336,7 +302,7 @@ internal class Preview: PreviewWrapper {
     internal func capacityCallback(_ value: Disks) {
         DispatchQueue.main.async(execute: {
             if (self.window?.isVisible ?? false) || !self.initialized {
-                if let main = self.main, let update = value.first(where: { $0.uuid == main.id }) {
+                if let update = value.first(where: { $0.root }) {
                     let free = update.free
                     let used = update.size - free
                     self.usedField?.stringValue = DiskSize(used).getReadableMemory()
@@ -354,7 +320,7 @@ internal class Preview: PreviewWrapper {
                     self.writableValueField?.stringValue = localizedString(update.writable ? "Yes" : "No")
                 }
                 
-                let drives = value.filter(where: { $0.uuid != self.main?.id })
+                let drives = value.filter(where: { !$0.root })
                 
                 if drives.isEmpty {
                     self.allDisks?.isHidden = true
@@ -483,7 +449,7 @@ internal class Preview: PreviewWrapper {
     }
     
     internal func activityCallback(_ value: Disks) {
-        guard let main = self.main, let update = value.first(where: { $0.uuid == main.id }) else {
+        guard let update = value.first(where: { $0.root }) else {
             return
         }
         let read = update.activity.read

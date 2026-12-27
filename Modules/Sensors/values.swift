@@ -34,6 +34,7 @@ public protocol Sensor_p {
     var key: String { get }
     var name: String { get }
     var value: Double { get set }
+    var availability: SensorAvailability { get set }
     var state: Bool { get }
     var popupState: Bool { get }
     var notificationThreshold: String { get }
@@ -135,6 +136,7 @@ public struct Sensor: Sensor_p, Codable {
     public var name: String
     
     public var value: Double = 0
+    public var availability: SensorAvailability = .available
     
     public var group: SensorGroup
     public var type: SensorType
@@ -176,6 +178,7 @@ public struct Sensor: Sensor_p, Codable {
     }
     
     public var formattedValue: String {
+        guard availability == .available else { return "—" }
         switch self.type {
         case .temperature:
             return temperature(value)
@@ -193,6 +196,7 @@ public struct Sensor: Sensor_p, Codable {
         }
     }
     public var formattedPopupValue: String {
+        guard availability == .available else { return "—" }
         switch self.type {
         case .temperature:
             return temperature(value, fractionDigits: 1)
@@ -210,6 +214,7 @@ public struct Sensor: Sensor_p, Codable {
         }
     }
     public var formattedMiniValue: String {
+        guard availability == .available else { return "—" }
         switch self.type {
         case .temperature:
             return temperature(value).replacingOccurrences(of: "C", with: "").replacingOccurrences(of: "F", with: "")
@@ -257,10 +262,11 @@ public struct Fan: Sensor_p, Codable {
     public var minSpeed: Double
     public var maxSpeed: Double
     public var value: Double
+    public var availability: SensorAvailability = .available
     public var mode: FanMode
     
     public var percentage: Int {
-        if self.value != 0 && self.maxSpeed != 0 && self.value != 1 && self.maxSpeed != 1 {
+        if self.availability == .available && self.value != 0 && self.maxSpeed != 0 && self.value != 1 && self.maxSpeed != 1 {
             return (100*Int(self.value)) / Int(self.maxSpeed)
         }
         return 0
@@ -276,13 +282,16 @@ public struct Fan: Sensor_p, Codable {
     public var miniUnit: String = ""
     
     public var formattedValue: String {
-        "\(Int(self.value)) RPM"
+        guard availability == .available else { return "—" }
+        return "\(Int(self.value)) RPM"
     }
     public var formattedMiniValue: String {
-        "\(Int(self.value))"
+        guard availability == .available else { return "—" }
+        return "\(Int(self.value))"
     }
     public var formattedPopupValue: String {
-        "\(Int(self.value)) RPM"
+        guard availability == .available else { return "—" }
+        return "\(Int(self.value)) RPM"
     }
     public var localValue: Double {
         return self.value
@@ -454,31 +463,31 @@ internal let SensorsList: [Sensor] = [
     Sensor(key: "Tf2A", name: "GPU 8", group: .GPU, type: .temperature, platforms: Platform.m3Gen, average: true),
     
     // M4
-    Sensor(key: "Te05", name: "CPU efficiency core 1", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Te0S", name: "CPU efficiency core 2", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Te09", name: "CPU efficiency core 3", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Te0H", name: "CPU efficiency core 4", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    
-    Sensor(key: "Tp01", name: "CPU performance core 1", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tp05", name: "CPU performance core 2", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tp09", name: "CPU performance core 3", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tp0D", name: "CPU performance core 4", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tp0V", name: "CPU performance core 5", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tp0Y", name: "CPU performance core 6", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tp0b", name: "CPU performance core 7", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tp0e", name: "CPU performance core 8", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    
-    Sensor(key: "Tg0G", name: "GPU 1", group: .GPU, type: .temperature, platforms: [.m4], average: true),
-    Sensor(key: "Tg0H", name: "GPU 2", group: .GPU, type: .temperature, platforms: [.m4], average: true),
-    Sensor(key: "Tg1U", name: "GPU 1", group: .GPU, type: .temperature, platforms: [.m4Pro, .m4Max], average: true),
-    Sensor(key: "Tg1k", name: "GPU 2", group: .GPU, type: .temperature, platforms: [.m4Pro, .m4Max], average: true),
-    
-    Sensor(key: "Tg0K", name: "GPU 3", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tg0L", name: "GPU 4", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tg0d", name: "GPU 5", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tg0e", name: "GPU 6", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tg0j", name: "GPU 7", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
-    Sensor(key: "Tg0k", name: "GPU 8", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
+    Sensor(key: "Te05", name: "CPU efficiency thermal zone 1", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
+    Sensor(key: "Te0S", name: "CPU efficiency thermal zone 2", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
+    Sensor(key: "Te09", name: "CPU efficiency thermal zone 3", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
+    Sensor(key: "Te0H", name: "CPU efficiency thermal zone 4", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: true),
+
+    Sensor(key: "Tp01", name: "CPU performance thermal zone 1", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: false),
+    Sensor(key: "Tp05", name: "CPU performance thermal zone 2", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: false),
+    Sensor(key: "Tp09", name: "CPU performance thermal zone 3", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: false),
+    Sensor(key: "Tp0D", name: "CPU performance thermal zone 4", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: false),
+    Sensor(key: "Tp0V", name: "CPU performance thermal zone 5", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: false),
+    Sensor(key: "Tp0Y", name: "CPU performance thermal zone 6", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: false),
+    Sensor(key: "Tp0b", name: "CPU performance thermal zone 7", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: false),
+    Sensor(key: "Tp0e", name: "CPU performance thermal zone 8", group: .CPU, type: .temperature, platforms: Platform.m4Gen, average: false),
+
+    Sensor(key: "Tg0G", name: "GPU thermal zone 1", group: .GPU, type: .temperature, platforms: [.m4], average: true),
+    Sensor(key: "Tg0H", name: "GPU thermal zone 2", group: .GPU, type: .temperature, platforms: [.m4], average: true),
+    Sensor(key: "Tg1U", name: "GPU thermal zone 1", group: .GPU, type: .temperature, platforms: [.m4Pro, .m4Max], average: true),
+    Sensor(key: "Tg1k", name: "GPU thermal zone 2", group: .GPU, type: .temperature, platforms: [.m4Pro, .m4Max], average: true),
+
+    Sensor(key: "Tg0K", name: "GPU thermal zone 3", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
+    Sensor(key: "Tg0L", name: "GPU thermal zone 4", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
+    Sensor(key: "Tg0d", name: "GPU thermal zone 5", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
+    Sensor(key: "Tg0e", name: "GPU thermal zone 6", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
+    Sensor(key: "Tg0j", name: "GPU thermal zone 7", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
+    Sensor(key: "Tg0k", name: "GPU thermal zone 8", group: .GPU, type: .temperature, platforms: Platform.m4Gen, average: true),
     
     Sensor(key: "Tm0p", name: "Memory Proximity 1", group: .sensor, type: .temperature, platforms: Platform.m4Gen),
     Sensor(key: "Tm1p", name: "Memory Proximity 2", group: .sensor, type: .temperature, platforms: Platform.m4Gen),
