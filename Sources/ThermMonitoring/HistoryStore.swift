@@ -7,6 +7,9 @@ public struct HistoryAggregate: Equatable, Sendable {
     private var total: Double, count: Int
     public var average: Double { total / Double(count) }
     public init(_ value: Double) { minimum = value; maximum = value; total = value; count = 1 }
+    init(low: Double, average: Double, high: Double) { minimum = low; maximum = high; total = average; count = 1 }
+    /// Two parts of the same ten seconds, from before and after a relaunch or clock change. Keeps the true extremes.
+    func joined(_ other: Self) -> Self { .init(low: min(minimum, other.minimum), average: (average + other.average) / 2, high: max(maximum, other.maximum)) }
     public mutating func add(_ value: Double) {
         minimum = min(minimum, value); maximum = max(maximum, value); total += value; count += 1
     }
@@ -52,6 +55,35 @@ public enum HistoryRange: Int, CaseIterable, Identifiable, Sendable {
 public extension HistoryMetric { var key: String { rawValue } }
 public extension SensorReading { var historyKey: String { "sensor:\(id)" } }
 
+public extension HistoryBucket { var date: Date { Date(timeIntervalSince1970: Double(start)) } }
+
+public extension [HistoryBucket] {
+    /// One point per step, keeping the true extremes.
+    func points(_ key: String, step: Int) -> [HistoryPoint] {
+        var points: [HistoryPoint] = [], group: [HistoryAggregate] = [], start: Int?
+        func finish() {
+            guard let start, let first = group.first else { return }
+            points.append(.init(date: Date(timeIntervalSince1970: Double(start)), minimum: group.reduce(first.minimum) { Swift.min($0, $1.minimum) },
+                                average: group.reduce(0) { $0 + $1.average } / Double(group.count), maximum: group.reduce(first.maximum) { Swift.max($0, $1.maximum) }))
+        }
+        for bucket in self {
+            guard let value = bucket.series[key] else { continue }
+            let place = bucket.start / step * step
+            if place != start { finish(); group = []; start = place }
+            group.append(value)
+        }
+        finish()
+        return points
+    }
+
+    /// The newest of the highest readings.
+    func peak(_ key: String) -> HistoryPeak? {
+        var peak: HistoryPeak?
+        for bucket in self { if let high = bucket.series[key]?.maximum, high >= peak?.value ?? -.infinity { peak = .init(date: bucket.date, value: high) } }
+        return peak
+    }
+}
+
 /// Folds snapshots into ten-second buckets. A bucket with no readings is never created, so sleep stays a gap.
 public struct HistoryAggregator: Sendable {
     private var current: HistoryBucket?
@@ -92,7 +124,7 @@ public actor HistoryStore {
     /// Charge and power source only.
     public static let batteryRetention = BatteryRange.month.seconds
     public static let sizeLimit = 50 * 1_048_576
-    static let schemaVersion = 2
+    static let schemaVersion = 3
 
     private final class Connection {
         let handle: OpaquePointer
@@ -103,7 +135,10 @@ public actor HistoryStore {
     private let url: URL
     private let pageLimit: Int
     private var connection: Connection?
-    private var seriesIDs: [String: Int64] = [:]
+    /// Buckets of the block still filling. Readers see them too. Up to five minutes are lost if the Mac loses power.
+    private var pending: [HistoryBucket] = []
+    /// Fifteen minutes, for when the file can't be written.
+    private static let pendingLimit = 90
     public private(set) var problem: HistoryError?
 
     /// `sizeLimit` covers the database and its rollback journal, which can briefly hold copies of changed pages.
@@ -147,35 +182,47 @@ public actor HistoryStore {
         let version = Int(try scalar("PRAGMA user_version") as? Int64 ?? 0)
         guard version <= Self.schemaVersion else { throw HistoryError.newerVersion }
         try execute("PRAGMA page_size=4096; PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=TRUNCATE; PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON; PRAGMA max_page_count=\(pageLimit)")
-        if version < 1 {
+        if version < 3 {
             try transaction {
                 try execute("""
-                CREATE TABLE series (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
-                CREATE TABLE samples (series INTEGER NOT NULL, bucket INTEGER NOT NULL, low REAL NOT NULL, mean REAL NOT NULL, high REAL NOT NULL,
-                                      PRIMARY KEY (series, bucket)) WITHOUT ROWID;
-                CREATE TABLE states (bucket INTEGER PRIMARY KEY, thermal TEXT NOT NULL);
-                CREATE TABLE apps (bucket INTEGER NOT NULL, rank INTEGER NOT NULL, name TEXT NOT NULL, cpu REAL NOT NULL,
-                                   PRIMARY KEY (bucket, rank)) WITHOUT ROWID;
-                CREATE TABLE incidents (id TEXT PRIMARY KEY, rule TEXT NOT NULL, started REAL NOT NULL, recovered REAL, peak REAL, apps TEXT NOT NULL);
-                PRAGMA user_version=1;
+                CREATE TABLE IF NOT EXISTS incidents (id TEXT PRIMARY KEY, rule TEXT NOT NULL, started REAL NOT NULL, recovered REAL, peak REAL, apps TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS battery (bucket INTEGER PRIMARY KEY, charge REAL NOT NULL, external INTEGER);
+                CREATE TABLE blocks (start INTEGER PRIMARY KEY, data BLOB NOT NULL);
                 """)
+                if version > 0 { try convertRows(from: version) }
+                try execute("PRAGMA user_version=3")
             }
+            try execute("PRAGMA incremental_vacuum")
         }
-        if version < 2 { try transaction { try addBatteryTable() } }
-        seriesIDs = [:]
-        try query("SELECT key, id FROM series") { seriesIDs[Self.text($0, 0)] = sqlite3_column_int64($0, 1) }
     }
 
-    /// Starts from the day of charge readings that version 1 already kept.
-    private func addBatteryTable() throws {
-        try execute("CREATE TABLE battery (bucket INTEGER PRIMARY KEY, charge REAL NOT NULL, external INTEGER)")
-        let length = Int64(BatteryRecord.length)
-        var charges: [(bucket: Int64, charge: Double)] = []
-        try query("""
-        SELECT bucket / ? * ?, avg(mean) FROM samples JOIN series ON series.id = samples.series WHERE key = ? GROUP BY 1 ORDER BY 1
-        """, [length, length, HistoryMetric.batteryCharge.key]) { charges.append((sqlite3_column_int64($0, 0), sqlite3_column_double($0, 1))) }
-        for (item, onPower) in zip(charges, BatteryHistory.inferPower(charges)) { try insertBattery(item.bucket, item.charge, onPower) }
-        try execute("PRAGMA user_version=2")
+    /// Versions 1 and 2 kept a row for every reading.
+    private func convertRows(from version: Int) throws {
+        var buckets: [Int: HistoryBucket] = [:]
+        try query("SELECT bucket, key, low, mean, high FROM samples JOIN series ON series.id = samples.series") {
+            let start = Int(sqlite3_column_int64($0, 0))
+            buckets[start, default: .init(start: start)].series[Self.text($0, 1)] =
+                .init(low: sqlite3_column_double($0, 2), average: sqlite3_column_double($0, 3), high: sqlite3_column_double($0, 4))
+        }
+        try query("SELECT bucket, thermal FROM states") { buckets[Int(sqlite3_column_int64($0, 0))]?.thermalState = ThermalState(rawValue: Self.text($0, 1)) }
+        try query("SELECT bucket, name, cpu FROM apps ORDER BY bucket, rank") {
+            buckets[Int(sqlite3_column_int64($0, 0))]?.processes.append(.init(id: .init(pid: 0, startTime: 0), name: Self.text($0, 1), cpuPercent: sqlite3_column_double($0, 2)))
+        }
+        let ordered = buckets.values.sorted { $0.start < $1.start }
+        for (start, group) in Self.grouped(ordered) { try insert(group, in: start) }
+        if version < 2 {
+            // The first version kept no power source, so it is judged from the charge rising or falling.
+            let charges = Self.grouped(ordered).compactMap { start, group -> (bucket: Int64, charge: Double)? in
+                let values = group.compactMap { $0.series[HistoryMetric.batteryCharge.key]?.average }
+                return values.isEmpty ? nil : (Int64(start), values.reduce(0, +) / Double(values.count))
+            }
+            for (item, onPower) in zip(charges, BatteryHistory.inferPower(charges)) { try insertBattery(item.bucket, item.charge, onPower) }
+        }
+        try execute("DROP TABLE samples; DROP TABLE series; DROP TABLE states; DROP TABLE apps")
+    }
+
+    private static func grouped(_ buckets: [HistoryBucket]) -> [(start: Int, buckets: [HistoryBucket])] {
+        Dictionary(grouping: buckets) { HistoryBlock.start(of: $0.start) }.map { ($0.key, $0.value) }.sorted { $0.start < $1.start }
     }
 
     private func insertBattery(_ bucket: Int64, _ charge: Double, _ onPower: Bool?) throws {
@@ -185,7 +232,6 @@ public actor HistoryStore {
     /// Replaces a damaged or unreadable file. Called only when the user asks for it.
     public func rebuild() throws {
         connection = nil
-        seriesIDs = [:]
         for suffix in ["", "-journal", "-wal", "-shm"] {
             let path = url.path + suffix
             if FileManager.default.fileExists(atPath: path) { try FileManager.default.removeItem(atPath: path) }
@@ -193,13 +239,13 @@ public actor HistoryStore {
         try open()
     }
 
-    public func close() { connection = nil }
+    public func close() { try? flush(now: pending.last?.date ?? Date()); connection = nil }
 
     /// Removes every measurement and incident. Preferences live elsewhere and are untouched.
     public func clear() throws {
+        pending = []
         guard connection != nil else { return try rebuild() }
-        try transaction { for table in ["samples", "series", "states", "apps", "incidents", "battery"] { try execute("DELETE FROM \(table)") } }
-        seriesIDs = [:]
+        try transaction { for table in ["blocks", "incidents", "battery"] { try execute("DELETE FROM \(table)") } }
         try execute("PRAGMA incremental_vacuum")
     }
 
@@ -211,88 +257,94 @@ public actor HistoryStore {
 
     // MARK: Writing
 
-    /// One transaction for the whole batch, followed by the retention and size limits.
+    /// Holds buckets until their five minutes are over, then writes them together.
     public func write(_ buckets: [HistoryBucket], now: Date = Date()) throws {
-        guard connection != nil else { throw problem ?? .unavailable("History is closed") }
-        do {
-            try insert(buckets)
-        } catch HistoryError.unavailable(let reason) where reason == Self.full {
-            try trimOldestQuarter()
-            try insert(buckets)
-        }
-        try purge(now: now)
+        pending += buckets
+        guard let newest = pending.last else { return }
+        let open = HistoryBlock.start(of: newest.start)
+        try save(pending.filter { HistoryBlock.start(of: $0.start) != open }, now: now)
     }
 
-    private func insert(_ buckets: [HistoryBucket]) throws {
+    /// Writes what is waiting. Before sleep and at quit.
+    public func flush(now: Date = Date()) throws { try save(pending, now: now) }
+
+    private func save(_ buckets: [HistoryBucket], now: Date) throws {
+        guard !buckets.isEmpty else { return }
         do {
-            try transaction {
-                for bucket in buckets {
-                    for (key, value) in bucket.series {
-                        // A relaunch or clock change can revisit a bucket. Keep the true extremes.
-                        try run("""
-                        INSERT INTO samples VALUES (?, ?, ?, ?, ?) ON CONFLICT (series, bucket) DO UPDATE SET
-                        low = min(low, excluded.low), mean = (mean + excluded.mean) / 2, high = max(high, excluded.high)
-                        """, [try seriesID(key), Int64(bucket.start), value.minimum, value.average, value.maximum])
-                    }
-                    if let state = bucket.thermalState { try run("INSERT OR REPLACE INTO states VALUES (?, ?)", [Int64(bucket.start), state.rawValue]) }
-                    if let charge = bucket.series[HistoryMetric.batteryCharge.key]?.average {
-                        // The newest ten seconds stand for the whole five minutes.
-                        try insertBattery(Int64(bucket.start / BatteryRecord.length * BatteryRecord.length), charge, bucket.onPower)
-                    }
-                    for (rank, app) in bucket.processes.prefix(5).enumerated() {
-                        try run("INSERT OR REPLACE INTO apps VALUES (?, ?, ?, ?)", [Int64(bucket.start), Int64(rank), app.name, app.cpuPercent])
-                    }
-                }
+            guard connection != nil else { throw problem ?? .unavailable("History is closed") }
+            do {
+                try insert(buckets, now: now)
+            } catch HistoryError.unavailable(let reason) where reason == Self.full {
+                try trimOldestQuarter()
+                try insert(buckets, now: now)
             }
         } catch {
-            // Series created inside a rolled-back transaction no longer exist.
-            seriesIDs = [:]
-            try? query("SELECT key, id FROM series") { seriesIDs[Self.text($0, 0)] = sqlite3_column_int64($0, 1) }
+            pending = Array(pending.suffix(Self.pendingLimit))
             throw error
+        }
+        let saved = Set(buckets.map(\.start))
+        pending.removeAll { saved.contains($0.start) }
+        if try pages("page_count") - pages("freelist_count") > pageLimit * 9 / 10 { try trimOldestQuarter() }
+        // Freed pages are soon used again, so the file shrinks only when there is something to gain.
+        if try pages("freelist_count") > 64 { try execute("PRAGMA incremental_vacuum") }
+    }
+
+    /// One transaction for the new blocks and for whatever has become too old.
+    private func insert(_ buckets: [HistoryBucket], now: Date) throws {
+        let cutoff = now.timeIntervalSince1970 - Self.retention
+        try transaction {
+            for (start, group) in Self.grouped(buckets) {
+                try insert(group, in: start)
+                // The newest reading stands for the whole five minutes.
+                if let last = group.last(where: { $0.series[HistoryMetric.batteryCharge.key] != nil }), let charge = last.series[HistoryMetric.batteryCharge.key]?.average {
+                    try insertBattery(Int64(start), charge, last.onPower)
+                }
+            }
+            try run("DELETE FROM blocks WHERE start < ?", [Int64(cutoff)])
+            try run("DELETE FROM battery WHERE bucket < ?", [Int64(now.timeIntervalSince1970 - Self.batteryRetention)])
+            try run("DELETE FROM incidents WHERE coalesce(recovered, started) < ?", [cutoff])
         }
     }
 
-    private func purge(now: Date) throws {
-        let cutoff = Int64(now.timeIntervalSince1970 - Self.retention)
-        try transaction {
-            for table in ["samples", "states", "apps"] { try run("DELETE FROM \(table) WHERE bucket < ?", [cutoff]) }
-            try run("DELETE FROM battery WHERE bucket < ?", [Int64(now.timeIntervalSince1970 - Self.batteryRetention)])
-            try run("DELETE FROM incidents WHERE coalesce(recovered, started) < ?", [Double(cutoff)])
+    private func insert(_ buckets: [HistoryBucket], in start: Int) throws {
+        var merged = Dictionary(try blocks(from: start, to: start).map { ($0.start, $0) }) { first, _ in first }
+        for bucket in buckets {
+            var bucket = bucket
+            if let old = merged[bucket.start] { bucket.series.merge(old.series) { $0.joined($1) } }
+            merged[bucket.start] = bucket
         }
-        let used = try pages("page_count") - pages("freelist_count")
-        if used > pageLimit * 9 / 10 { try trimOldestQuarter() }
-        try execute("PRAGMA incremental_vacuum")
+        try run("INSERT OR REPLACE INTO blocks VALUES (?, ?)", [Int64(start), try HistoryBlock(merged.values.sorted { $0.start < $1.start }, start: start).encoded()])
     }
 
     private func trimOldestQuarter() throws {
-        guard let oldest = try scalar("SELECT min(bucket) FROM samples") as? Int64, let newest = try scalar("SELECT max(bucket) FROM samples") as? Int64 else { return }
-        let cutoff = oldest + max(Int64(HistoryBucket.length), (newest - oldest) / 4)
-        try transaction { for table in ["samples", "states", "apps"] { try run("DELETE FROM \(table) WHERE bucket < ?", [cutoff]) } }
-    }
-
-    private func seriesID(_ key: String) throws -> Int64 {
-        if let id = seriesIDs[key] { return id }
-        try run("INSERT OR IGNORE INTO series (key) VALUES (?)", [key])
-        guard let id = try scalar("SELECT id FROM series WHERE key = ?", [key]) as? Int64 else { throw HistoryError.unavailable("series") }
-        seriesIDs[key] = id
-        return id
+        guard let oldest = try scalar("SELECT min(start) FROM blocks") as? Int64, let newest = try scalar("SELECT max(start) FROM blocks") as? Int64 else { return }
+        try run("DELETE FROM blocks WHERE start < ?", [oldest + max(Int64(HistoryBlock.length), (newest - oldest) / 4)])
     }
 
     // MARK: Reading
 
-    public func points(_ key: String, range: HistoryRange, now: Date = Date()) throws -> [HistoryPoint] {
-        guard let id = seriesIDs[key] else { return [] }
-        let end = Int64(now.timeIntervalSince1970), step = Int64(range.step)
-        var points: [HistoryPoint] = []
-        try query("""
-        SELECT bucket / ? * ?, min(low), avg(mean), max(high) FROM samples
-        WHERE series = ? AND bucket >= ? AND bucket <= ? GROUP BY bucket / ? ORDER BY 1
-        """, [step, step, id, end - Int64(range.rawValue), end, step]) {
-            points.append(.init(date: Date(timeIntervalSince1970: Double(sqlite3_column_int64($0, 0))),
-                                minimum: sqlite3_column_double($0, 1), average: sqlite3_column_double($0, 2), maximum: sqlite3_column_double($0, 3)))
+    private func blocks(from start: Int, to end: Int) throws -> [HistoryBucket] {
+        var buckets: [HistoryBucket] = []
+        try query("SELECT start, data FROM blocks WHERE start BETWEEN ? AND ? ORDER BY start", [Int64(HistoryBlock.start(of: start)), Int64(end)]) { row in
+            guard let bytes = sqlite3_column_blob(row, 1) else { return }
+            let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(row, 1)))
+            guard let block = try? HistoryBlock.decode(data) else { throw HistoryError.damaged }
+            buckets += block.buckets(from: Int(sqlite3_column_int64(row, 0)))
         }
-        return points
+        return buckets
     }
+
+    /// Stored and waiting buckets between two moments, both included, oldest first.
+    public func buckets(from start: Date, to end: Date) throws -> [HistoryBucket] {
+        let span = Int(start.timeIntervalSince1970.rounded(.up))...max(Int(start.timeIntervalSince1970.rounded(.up)), Int(end.timeIntervalSince1970))
+        let stored = connection == nil ? [] : try blocks(from: span.lowerBound, to: span.upperBound)
+        let waiting = Set(pending.map(\.start))
+        return (stored.filter { !waiting.contains($0.start) } + pending).filter { span.contains($0.start) }.sorted { $0.start < $1.start }
+    }
+
+    public func buckets(_ range: HistoryRange, now: Date = Date()) throws -> [HistoryBucket] { try buckets(from: now.addingTimeInterval(-range.seconds), to: now) }
+
+    public func points(_ key: String, range: HistoryRange, now: Date = Date()) throws -> [HistoryPoint] { try buckets(range, now: now).points(key, step: range.step) }
 
     public func battery(_ range: BatteryRange, now: Date = Date()) throws -> BatteryHistory {
         var records: [BatteryRecord] = []
@@ -301,36 +353,29 @@ public actor HistoryStore {
             records.append(.init(date: Date(timeIntervalSince1970: Double(sqlite3_column_int64($0, 0))), charge: sqlite3_column_double($0, 1),
                                  onPower: sqlite3_column_type($0, 2) == SQLITE_NULL ? nil : sqlite3_column_int64($0, 2) == 1))
         }
+        if let latest = pending.last(where: { $0.series[HistoryMetric.batteryCharge.key] != nil }), let charge = latest.series[HistoryMetric.batteryCharge.key]?.average {
+            let date = Date(timeIntervalSince1970: Double(HistoryBlock.start(of: latest.start)))
+            records.removeAll { $0.date == date }
+            records.append(.init(date: date, charge: charge, onPower: latest.onPower))
+        }
         return BatteryHistory(range: range, records: records, now: now)
     }
 
-    public func peak(_ key: String, range: HistoryRange, now: Date = Date()) throws -> HistoryPeak? {
-        try peak(key, from: now.addingTimeInterval(-range.seconds), to: now)
-    }
-
     /// The highest value between two moments, both included. A chart point can cover minutes; this finds the ten seconds that mattered.
-    public func peak(_ key: String, from start: Date, to end: Date) throws -> HistoryPeak? {
-        guard let id = seriesIDs[key] else { return nil }
-        var peak: HistoryPeak?
-        try query("SELECT bucket, high FROM samples WHERE series = ? AND bucket >= ? AND bucket <= ? ORDER BY high DESC, bucket DESC LIMIT 1",
-                  [id, Int64(start.timeIntervalSince1970), Int64(end.timeIntervalSince1970)]) {
-            peak = .init(date: Date(timeIntervalSince1970: Double(sqlite3_column_int64($0, 0))), value: sqlite3_column_double($0, 1))
-        }
-        return peak
-    }
+    public func peak(_ key: String, from start: Date, to end: Date) throws -> HistoryPeak? { try buckets(from: start, to: end).peak(key) }
 
     /// The busiest apps recorded within half a minute of a moment, or nothing.
     public func moment(at date: Date) throws -> HistoryMoment? {
-        let target = Int64(date.timeIntervalSince1970)
-        guard let bucket = try scalar("""
-        SELECT bucket FROM (SELECT bucket FROM apps UNION SELECT bucket FROM states) WHERE bucket BETWEEN ? AND ? ORDER BY abs(bucket - ?) LIMIT 1
-        """, [target - 30, target + 30, target]) as? Int64 else { return nil }
-        let state = (try scalar("SELECT thermal FROM states WHERE bucket = ?", [bucket]) as? String).flatMap(ThermalState.init)
-        var apps: [HistoryMoment.App] = []
-        try query("SELECT rank, name, cpu FROM apps WHERE bucket = ? ORDER BY rank", [bucket]) {
-            apps.append(.init(id: Int(sqlite3_column_int64($0, 0)), name: Self.text($0, 1), cpuPercent: sqlite3_column_double($0, 2)))
-        }
-        return .init(date: Date(timeIntervalSince1970: Double(bucket)), thermalState: state, apps: apps)
+        let near = try buckets(from: date.addingTimeInterval(-30), to: date.addingTimeInterval(30)).filter { !$0.processes.isEmpty || $0.thermalState != nil }
+        guard let bucket = near.min(by: { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }) else { return nil }
+        return .init(date: bucket.date, thermalState: bucket.thermalState,
+                     apps: bucket.processes.enumerated().map { .init(id: $0.offset, name: $0.element.name, cpuPercent: $0.element.cpuPercent) })
+    }
+
+    /// When anything was last recorded.
+    func newest() throws -> Date? {
+        guard let start = try scalar("SELECT max(start) FROM blocks") as? Int64 else { return nil }
+        return try blocks(from: Int(start), to: Int(start)).last?.date
     }
 
     // MARK: SQLite
@@ -374,6 +419,7 @@ public actor HistoryStore {
             case let value as Int64: sqlite3_bind_int64(statement, column, value)
             case let value as Double: sqlite3_bind_double(statement, column, value)
             case let value as String: sqlite3_bind_text(statement, column, value, -1, transient)
+            case let value as Data: _ = value.withUnsafeBytes { sqlite3_bind_blob(statement, column, $0.baseAddress, Int32($0.count), transient) }
             default: sqlite3_bind_null(statement, column)
             }
         }

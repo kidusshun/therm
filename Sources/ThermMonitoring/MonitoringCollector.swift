@@ -22,14 +22,28 @@ public actor SnapshotStore {
     private var snapshot: MetricSnapshot
     private var subscribers: [UUID: AsyncStream<MetricSnapshot>.Continuation] = [:]
     private var epoch: UInt = 0
+    private var unpublished = false
 
     public init(at time: SampleTime = .now) { snapshot = MetricSnapshot(at: time) }
 
     public func current(at uptime: TimeInterval) -> MetricSnapshot { snapshot.invalidatingExpired(at: uptime) }
 
-    public func merge(_ update: MetricUpdate, at time: SampleTime, epoch expectedEpoch: UInt? = nil) {
+    /// `publish` is false while more of the same round is on its way, so subscribers wake once per round.
+    public func merge(_ update: MetricUpdate, at time: SampleTime, epoch expectedEpoch: UInt? = nil, publish: Bool = true) {
         guard expectedEpoch == nil || expectedEpoch == epoch else { return }
-        snapshot = snapshot.applying(update, at: time).invalidatingExpired(at: time.uptime)
+        snapshot = snapshot.applying(update, at: time)
+        unpublished = true
+        if publish { self.publish(at: time) }
+    }
+
+    func publish(at time: SampleTime) {
+        guard unpublished else { return }
+        snapshot = snapshot.invalidatingExpired(at: time.uptime)
+        send()
+    }
+
+    private func send() {
+        unpublished = false
         for subscriber in subscribers.values { subscriber.yield(snapshot) }
     }
 
@@ -37,7 +51,7 @@ public actor SnapshotStore {
         let effective = snapshot.invalidatingExpired(at: time.uptime)
         guard effective.updates != snapshot.updates else { return }
         snapshot = MetricSnapshot(at: time, updates: effective.updates)
-        for subscriber in subscribers.values { subscriber.yield(snapshot) }
+        send()
     }
 
     func advanceEpoch(_ value: UInt, at time: SampleTime) {
@@ -46,7 +60,7 @@ public actor SnapshotStore {
         snapshot = MetricSnapshot(at: time, updates: snapshot.updates.map {
             .unavailable($0.id, status: .missing, at: time, source: $0.source)
         })
-        for subscriber in subscribers.values { subscriber.yield(snapshot) }
+        send()
     }
 
     public func updates(at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> AsyncStream<MetricSnapshot> {
@@ -71,7 +85,12 @@ public actor MonitoringCollector {
         let task: Task<Void, Never>
     }
     private var inFlight: [MetricID: Flight] = [:]
+    /// Reads of the current round that haven't finished.
+    private var round: Set<MetricID> = []
     private var needsReset: Set<MetricID>
+    /// Rates need two readings, so the second follows the first quickly after launch or sleep.
+    private var baselines: Set<MetricID> = []
+    private static let baselineDelay: TimeInterval = 2
     private var lastStarted: [MetricID: (uptime: TimeInterval, interval: TimeInterval, maximumAge: TimeInterval)] = [:]
     private var configuration = SamplingConfiguration()
     private var running = false
@@ -148,9 +167,17 @@ public actor MonitoringCollector {
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
                 guard await self?.scheduledTick(version) == true else { return }
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let delay = await self?.nextDelay() else { return }
+                // Letting macOS shift the wakeup lets it join others, which saves more energy than any single reading costs.
+                do { try await Task.sleep(for: .seconds(delay), tolerance: .seconds(delay / 10)) } catch { return }
             }
         }
+    }
+
+    /// Usually until the next tick. Sooner once after slowing down, while the last faster readings still run out early.
+    private func nextDelay() -> TimeInterval {
+        let faster = lastStarted.filter { configuration.interval(for: $0.key) > $0.value.maximumAge }.map(\.value.interval).min()
+        return min(faster ?? .infinity, baselines.isEmpty ? .infinity : Self.baselineDelay, configuration.delay(after: now()))
     }
 
     private func scheduledTick(_ version: UInt) async -> Bool {
@@ -163,17 +190,21 @@ public actor MonitoringCollector {
     func collectDue() async {
         guard running, !suspended else { return }
         let time = now()
+        // A read that outlasts its round stops holding back the others here.
+        round = []
+        await store.publish(at: time)
         for id in providers.keys {
             if let last = lastStarted[id] {
                 let interval = configuration.interval(for: id)
                 // Take the first slower-profile sample on the previous cadence if waiting would
                 // expire the old acquisition. Avoid back-to-back reads and never renew old data.
-                let next = interval > last.maximumAge ? min(interval, last.interval) : interval
-                if time.uptime - last.uptime < next { continue }
+                let next = baselines.contains(id) ? min(interval, Self.baselineDelay) : interval > last.maximumAge ? min(interval, last.interval) : interval
+                // Ticks can land a little early or late, so a reading is due once most of its interval has passed.
+                if time.uptime - last.uptime < next - min(next, configuration.tick) * 0.2 { continue }
             }
             _ = launch(id, at: time)
         }
-        await store.expire(at: time)
+        if round.isEmpty { await store.expire(at: time) }
     }
 
     public func collectOnce(_ ids: Set<MetricID>? = nil) async {
@@ -187,6 +218,7 @@ public actor MonitoringCollector {
         guard inFlight[id] == nil, let provider = providers[id] else { return nil }
         let token = UUID(), generation = epoch
         let reset = needsReset.remove(id) != nil
+        if reset, id.isRate { baselines.insert(id) } else { baselines.remove(id) }
         let maximumAge = configuration.maximumAge(for: id)
         lastStarted[id] = (time.uptime, configuration.interval(for: id), maximumAge)
         let task = Task { [weak self] in
@@ -204,13 +236,15 @@ public actor MonitoringCollector {
             await self?.finish(update.withMaximumAge(maximumAge), token: token, epoch: generation, cancelled: Task.isCancelled)
         }
         inFlight[id] = Flight(token: token, task: task)
+        round.insert(id)
         return task
     }
 
     private func finish(_ update: MetricUpdate, token: UUID, epoch generation: UInt, cancelled: Bool) async {
         guard inFlight[update.id]?.token == token else { return }
         inFlight.removeValue(forKey: update.id)
+        round.remove(update.id)
         guard generation == epoch, !cancelled, !suspended else { return }
-        await store.merge(update, at: now(), epoch: generation)
+        await store.merge(update, at: now(), epoch: generation, publish: round.isEmpty)
     }
 }

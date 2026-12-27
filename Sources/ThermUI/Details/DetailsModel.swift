@@ -101,18 +101,14 @@ final class DetailsModel {
 
     func load(now: Date = Date()) async {
         let wanted = query, keys = keys, range = shownRange
-        await app.history.writeFinished()
         let store = app.history.store
-        var loaded: [String: ChartData] = [:]
-        for key in keys {
-            loaded[key] = ChartData(range: range, end: now, points: (try? await store.points(key, range: range, now: now)) ?? [],
-                                    peak: (try? await store.peak(key, range: range, now: now)) ?? nil)
-        }
-        var peaks: [String: HistoryPeak] = [:]
-        if wanted.section == .sensors {
-            let listed = [HistoryMetric.cpuTemperature.key] + (app.snapshot.sensors.value ?? []).map(\.historyKey)
-            for key in listed { peaks[key] = (try? await store.peak(key, range: wanted.range, now: now)) ?? nil }
-        }
+        // Read once for every series on the page.
+        let buckets = keys.isEmpty ? [] : (try? await store.buckets(range, now: now)) ?? []
+        let loaded = Dictionary(uniqueKeysWithValues: keys.map { key in
+            (key, ChartData(range: range, end: now, points: buckets.points(key, step: range.step), peak: buckets.peak(key)))
+        })
+        let listed = wanted.section == .sensors ? [HistoryMetric.cpuTemperature.key] + (app.snapshot.sensors.value ?? []).map(\.historyKey) : []
+        let peaks = Dictionary(uniqueKeysWithValues: listed.compactMap { key in buckets.peak(key).map { (key, $0) } })
         let battery = wanted.section == .battery ? try? await store.battery(wanted.battery, now: now) : nil
         // A newer choice is already loading; its answer wins.
         guard wanted == query else { return }

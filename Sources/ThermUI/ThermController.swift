@@ -19,7 +19,7 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
     private var updates: Task<Void, Never>?
     private var lifecycle: Task<Void, Never>?
     private var lifecycleRevision: UInt = 0
-    private var shownItems: [AppModel.MenuBarItem]?, shownLabels = false
+    private var shownItems: [AppModel.MenuBarItem]?, shownLabels = false, menuBarDrawnAt: TimeInterval = 0
     private var started = false, asleep = false, needsGapReset = false
 
     public init(model: AppModel, providers: [any MetricProvider] = NativeProviders.make()) {
@@ -50,16 +50,13 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
 
         updates = Task { [weak self, store] in
             await self?.model.openHistory()
-            var applied: MetricSnapshot?
-            for await _ in await store.updates() {
-                // Ten providers finish at slightly different moments. Waiting for the last of them means one redraw per round, not one per provider.
-                try? await Task.sleep(for: .milliseconds(250))
-                let snapshot = await store.current(at: ProcessInfo.processInfo.systemUptime)
+            for await snapshot in await store.updates() {
                 guard let self, !Task.isCancelled else { return }
-                guard snapshot.updates != applied?.updates else { continue }
-                applied = snapshot
                 let events = model.apply(snapshot)
-                refreshStatusItem()
+                // Redrawing the menu bar costs macOS more than everything else in a round. It keeps the closed pace while a window shows the same numbers live.
+                let now = ProcessInfo.processInfo.systemUptime
+                let incomplete = shownItems?.contains { $0.text == Format.missing } != false
+                if incomplete || now - menuBarDrawnAt >= SamplingConfiguration().tick * 0.8 { menuBarDrawnAt = now; refreshStatusItem() }
                 await model.handle(events)
                 await model.history.record(snapshot, at: .now)
             }
@@ -84,9 +81,11 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
         let items = model.menuBarItems(), labels = model.preferences.menuBarLabels
         guard items != shownItems || labels != shownLabels else { return }
         (shownItems, shownLabels) = (items, labels)
-        button.title = labels ? "" : model.menuBar().text
+        let title = labels ? "" : model.menuBar().text
+        if button.title != title { button.title = title }
         button.image = items.isEmpty ? NSImage(systemSymbolName: "thermometer.medium", accessibilityDescription: "Therm") : labels ? MenuBarImage.draw(items) : nil
-        button.imagePosition = button.image == nil ? .noImage : .imageOnly
+        let position: NSControl.ImagePosition = button.image == nil ? .noImage : .imageOnly
+        if button.imagePosition != position { button.imagePosition = position }
         let spoken = items.map(\.spoken).joined(separator: ", ")
         button.setAccessibilityLabel("Therm")
         button.setAccessibilityValue(spoken)
@@ -238,6 +237,13 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
 
     /// One coalescing task: rapid open, close and settings changes never queue sampling work.
     private func synchronize() {
+        if !model.visible {
+            // Closed windows leave their memory half used. This hands the empty part back to macOS.
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                if self?.model.visible == false { malloc_zone_pressure_relief(nil, 0) }
+            }
+        }
         lifecycleRevision &+= 1
         guard lifecycle == nil else { return }
         lifecycle = Task { [weak self] in

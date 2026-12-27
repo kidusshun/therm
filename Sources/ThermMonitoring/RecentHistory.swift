@@ -43,11 +43,16 @@ public struct RecentSample: Equatable, Sendable {
     public init(time: SampleTime, values: [HistoryMetric: Double]) { self.time = time; self.values = values }
 }
 
-/// The last fifteen minutes in memory, bounded by both age and count.
+/// The last fifteen minutes in memory, one sample per ten seconds, like the stored history.
 public struct RecentHistory: Equatable, Sendable {
     public static let span: TimeInterval = 900
-    static let limit = 1_000
+    private static let limit = Int(span) / HistoryBucket.length + 1
+
+    /// The newest sample holds its first reading until its ten seconds are over, and then their average.
+    /// Charts drawn from these samples therefore change once every ten seconds, not with every reading.
     public private(set) var samples: [RecentSample] = []
+    private struct Total: Equatable, Sendable { var sum: Double; var count: Double }
+    private var totals: [HistoryMetric: Total] = [:]
     public init() {}
 
     /// Fills the trend from stored history at launch. Stored values keep their own times and never become current readings.
@@ -58,19 +63,23 @@ public struct RecentHistory: Equatable, Sendable {
         samples = byDate.filter { $0.key <= now.date && now.date.timeIntervalSince($0.key) <= Self.span }
             .sorted { $0.key < $1.key }
             .map { .init(time: .init(date: $0.key, uptime: now.uptime - now.date.timeIntervalSince($0.key)), values: $0.value) }
+        totals = samples.last?.values.mapValues { .init(sum: $0, count: 1) } ?? [:]
     }
 
-    /// Several providers publish within one tick, so samples closer than a second replace each other.
     public mutating func append(_ sample: RecentSample) {
-        if let last = samples.last, sample.time.uptime - last.time.uptime < 0.9 {
-            guard sample.time.uptime >= last.time.uptime else { return }
-            let merged = last.values.merging(sample.values) { _, new in new }
-            samples[samples.count - 1] = RecentSample(time: last.time, values: merged)
-        } else {
-            samples.append(sample)
+        if let last = samples.last, last.slot == sample.slot {
+            for (metric, value) in sample.values { totals[metric, default: .init(sum: 0, count: 0)].sum += value; totals[metric]?.count += 1 }
+            // A metric that had no reading yet shows up at once.
+            let values = last.values.merging(sample.values) { first, _ in first }
+            if values.count != last.values.count { samples[samples.count - 1] = .init(time: last.time, values: values) }
+            return
         }
+        if let last = samples.last { samples[samples.count - 1] = .init(time: last.time, values: totals.mapValues { $0.sum / $0.count }) }
+        totals = sample.values.mapValues { .init(sum: $0, count: 1) }
+        samples.append(sample)
         let cutoff = sample.time.uptime - Self.span
-        let expired = samples.prefix { $0.time.uptime < cutoff }.count
-        samples.removeFirst(max(expired, samples.count - Self.limit))
+        samples.removeFirst(max(samples.prefix { $0.time.uptime < cutoff }.count, samples.count - Self.limit))
     }
 }
+
+public extension RecentSample { var slot: Int { Int(time.date.timeIntervalSince1970) / HistoryBucket.length } }

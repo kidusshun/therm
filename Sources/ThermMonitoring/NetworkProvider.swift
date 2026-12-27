@@ -48,31 +48,34 @@ public actor NetworkProvider: MetricProvider {
     public nonisolated let id: MetricID = .network
     public nonisolated let source: MetricSource = .sysctl
     private var accumulator = NetworkAccumulator()
+    /// Kept between reads. Asking for the size first costs as much as the read itself.
+    private var buffer = [UInt8](repeating: 0, count: 16_384)
     public init() {}
     public func resetBaseline() { accumulator.reset() }
     public func read(at time: SampleTime) async throws -> MetricUpdate {
         do {
-            let usage = accumulator.sample(try Self.counters(), at: time.uptime)
+            let usage = accumulator.sample(try counters(), at: time.uptime)
             return .network(.init(usage, at: time, source: source, maximumAge: id.samplingClass.defaultMaximumAge))
         } catch { accumulator.reset(); throw error }
     }
 
-    private static func counters() throws -> [InterfaceCounters] {
+    private func counters() throws -> [InterfaceCounters] {
         var mib: [Int32] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
-        var size = 0
-        guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0 else { throw ProviderFailure(.failed) }
-        var bytes = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, u_int(mib.count), &bytes, &size, nil, 0) == 0 else { throw ProviderFailure(.failed) }
-        bytes = Array(bytes.prefix(size))
+        var size = buffer.count
+        if sysctl(&mib, u_int(mib.count), &buffer, &size, nil, 0) != 0 {
+            guard errno == ENOMEM, sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0 else { throw ProviderFailure(.failed) }
+            size *= 2
+            buffer = [UInt8](repeating: 0, count: size)
+            guard sysctl(&mib, u_int(mib.count), &buffer, &size, nil, 0) == 0 else { throw ProviderFailure(.failed) }
+        }
+        let bytes = buffer[..<size]
         var result: [InterfaceCounters] = []
-        for message in try messageRanges(bytes) {
+        for message in try Self.messageRanges(bytes) {
             let offset = message.lowerBound, length = message.count
             guard Int32(bytes[offset + 3]) == RTM_IFINFO2 else { continue }
             guard length >= MemoryLayout<if_msghdr2>.size else { throw ProviderFailure(.failed) }
             let entry = bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self) }
-            var nameBytes = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
-            guard if_indextoname(UInt32(entry.ifm_index), &nameBytes) != nil else { continue }
-            let name = String(decoding: nameBytes.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            guard let name = Self.name(bytes[(offset + MemoryLayout<if_msghdr2>.size)..<(offset + length)]) else { continue }
             let generation = "\(entry.ifm_data.ifi_lastchange.tv_sec):\(entry.ifm_data.ifi_lastchange.tv_usec)"
             result.append(InterfaceCounters(id: "\(entry.ifm_index):\(name)", name: name, generation: generation,
                                              active: entry.ifm_flags & IFF_UP != 0 && entry.ifm_flags & IFF_RUNNING != 0,
@@ -82,7 +85,17 @@ public actor NetworkProvider: MetricProvider {
         return result
     }
 
-    static func messageRanges(_ bytes: [UInt8]) throws -> [Range<Int>] {
+    /// The link address that follows each interface message already holds its name, so no further call is needed.
+    static func name(_ address: ArraySlice<UInt8>) -> String? {
+        // sockaddr_dl: length, family, index (2), type, name length, address length, selector length, then the name.
+        let start = address.startIndex
+        guard address.count >= 8, address[start + 1] == UInt8(AF_LINK) else { return nil }
+        let length = Int(address[start + 5])
+        guard length > 0, address.count >= 8 + length else { return nil }
+        return String(decoding: address[(start + 8)..<(start + 8 + length)], as: UTF8.self)
+    }
+
+    static func messageRanges(_ bytes: ArraySlice<UInt8>) throws -> [Range<Int>] {
         // Routing address messages can be shorter than if_msghdr. Only their first four bytes are shared.
         var offset = 0, ranges: [Range<Int>] = []
         while offset + 4 <= bytes.count {

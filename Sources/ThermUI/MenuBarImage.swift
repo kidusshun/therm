@@ -7,7 +7,8 @@ enum MenuBarImage {
         let value: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium), .foregroundColor: NSColor.black]
         let columns = items.map { item in
             let texts = (NSAttributedString(string: item.label, attributes: label), NSAttributedString(string: item.text, attributes: value))
-            return (texts, width: ceil(max(texts.0.size().width, texts.1.size().width)))
+            // Room for two digits, so the item keeps its width, and macOS its layout, through ordinary changes.
+            return (texts, width: ceil(max(texts.0.size().width, texts.1.size().width, NSAttributedString(string: "88%", attributes: value).size().width)))
         }
         let gap: CGFloat = 8, height: CGFloat = 22
         let size = NSSize(width: columns.map(\.width).reduce(0, +) + gap * CGFloat(max(0, columns.count - 1)), height: height)

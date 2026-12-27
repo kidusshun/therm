@@ -25,13 +25,14 @@ enum InternalBattery {
         }.first { $0[kIOPSTypeKey] as? String == kIOPSInternalBatteryType }
     }
 
-    static func properties() -> [String: Any]? {
+    /// Only the named fields. Copying the whole record costs about ten times as much.
+    static func properties(_ keys: [String]) -> [String: Any]? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard service != 0 else { return nil }
         defer { IOObjectRelease(service) }
-        var properties: Unmanaged<CFMutableDictionary>?
-        guard IORegistryEntryCreateCFProperties(service, &properties, kCFAllocatorDefault, 0) == KERN_SUCCESS else { return nil }
-        return properties?.takeRetainedValue() as? [String: Any]
+        var properties: [String: Any] = [:]
+        for key in keys { properties[key] = IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() }
+        return properties
     }
 }
 
@@ -41,7 +42,7 @@ public actor BatteryProvider: MetricProvider {
     public init() {}
     public func read(at time: SampleTime) async throws -> MetricUpdate {
         guard let description = InternalBattery.description() else { return .unavailable(.battery, status: .unsupported, at: time, source: source) }
-        let usage = try Self.parse(description: description, registry: InternalBattery.properties())
+        let usage = try Self.parse(description: description, registry: InternalBattery.properties(["IsCharging", "Temperature", "Voltage", "InstantAmperage", "Amperage"]))
         return .battery(.init(usage, at: time, source: source, maximumAge: id.samplingClass.defaultMaximumAge))
     }
 
@@ -80,7 +81,11 @@ public actor BatteryHealthProvider: MetricProvider {
     public init() {}
     public func read(at time: SampleTime) async throws -> MetricUpdate {
         guard InternalBattery.description() != nil else { return .unavailable(.batteryHealth, status: .unsupported, at: time, source: source) }
-        guard let properties = InternalBattery.properties() else { throw ProviderFailure(.failed) }
+        guard var properties = InternalBattery.properties(["DesignCapacity", "AppleRawMaxCapacity", "NominalChargeCapacity", "CycleCount"]) else { throw ProviderFailure(.failed) }
+        // Older layouts keep the capacities in a nested record.
+        if properties["DesignCapacity"] == nil || (properties["AppleRawMaxCapacity"] ?? properties["NominalChargeCapacity"]) == nil {
+            properties.merge(InternalBattery.properties(["BatteryData"]) ?? [:]) { first, _ in first }
+        }
         let health = Self.parse(properties)
         guard health.healthPercent != nil || health.cycleCount != nil else { return .unavailable(.batteryHealth, status: .unsupported, at: time, source: source) }
         return .batteryHealth(.init(health, at: time, source: source, maximumAge: id.samplingClass.defaultMaximumAge))

@@ -91,12 +91,12 @@ Temperature threshold alerts are configurable and initially off; do not invent u
 
 ## 8. Performance and storage
 
-- Fast metrics: every two seconds with the popover closed and every second while open.
-- Process rankings: every five seconds.
-- Capacity and battery-health fields: every 30 seconds.
-- Battery-saver profile: five-second fast sampling and ten-second process sampling.
+- Fast metrics: every ten seconds with everything closed and every two seconds while a window is open. (Changed 2026-12-27 from two and one, to cut the cost.)
+- Process rankings: every 30 seconds closed, every six seconds open.
+- Capacity and battery-health fields: every 60 seconds.
+- Battery-saver profile: half as often or less, 20 seconds closed and five seconds open.
 - Pause polling during sleep and reset rate/delta baselines after wake or counter resets.
-- Retain recent detailed readings in a bounded memory buffer; persist ten-second aggregates in SQLite.
+- Retain recent detailed readings in a bounded memory buffer; persist ten-second aggregates in SQLite, one compressed record per five minutes.
 - Purge history older than 24 hours and enforce a 50 MiB history limit. Battery charge and power source are the exception: one record per five minutes, kept for 30 days.
 - Performance acceptance target on the M4 Pro, app plus helper: average below 2% of one core with popover closed, below 5% while open, and resident memory below 150 MiB under normal conditions.
 

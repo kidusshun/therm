@@ -67,7 +67,8 @@ public final class AppModel {
         do {
             try await history.store.open()
             var series: [HistoryMetric: [HistoryPoint]] = [:]
-            for metric in HistoryMetric.allCases { series[metric] = try await history.store.points(metric.key, range: .quarterHour) }
+            let buckets = try await history.store.buckets(.quarterHour)
+            for metric in HistoryMetric.allCases { series[metric] = buckets.points(metric.key, step: HistoryRange.quarterHour.step) }
             recent.seed(series, now: .now)
             try await history.store.closeAbandonedIncidents()
             batteryHistory = try await history.store.battery(.day)
@@ -94,7 +95,6 @@ public final class AppModel {
     /// A battery bar covers twenty minutes, so once a minute is often enough.
     func refreshBattery(now: Date = Date()) async {
         batteryReadAt = ProcessInfo.processInfo.systemUptime
-        await history.writeFinished()
         batteryHistory = try? await history.store.battery(.day, now: now)
         refreshSummary()
     }

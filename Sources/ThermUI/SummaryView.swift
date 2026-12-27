@@ -21,24 +21,19 @@ struct SummaryView: View {
     var body: some View {
         VStack(spacing: 10) {
             if model.cards.contains(.temperatures) {
-                button(.temperatures, "CPU hottest zone", model.cpuTemperature.spoken) { temperature }
+                TemperatureTile(text: model.cpuTemperature.text, caption: model.temperatureCaption, spoken: model.cpuTemperature.spoken,
+                                points: model.trend, open: open == .temperatures, toggle: toggle).equatable()
                 drawer(.temperatures)
             }
             IncidentLines(model: model, actions: actions).padding(.horizontal, 4)
-            explanation
+            Explanation(text: model.explanation, state: model.thermalState).equatable()
             ForEach(rows, id: \.self) { row in
                 HStack(spacing: 10) { ForEach(row, id: \.self) { small($0) } }.fixedSize(horizontal: false, vertical: true)
                 ForEach(row, id: \.self) { drawer($0) }
             }
             if model.cards.contains(.disk) {
-                button(.disk, "Startup disk", "\(model.diskFree.spoken) \(model.diskDetail)") {
-                    HStack(spacing: 6) {
-                        Label("Disk", systemImage: "internaldrive").foregroundStyle(.secondary)
-                        Spacer(minLength: 8)
-                        Text(model.diskFree.isAvailable ? "\(model.diskFree.text) free" : model.diskDetail).fontWeight(.semibold).monospacedDigit()
-                        chevron(.disk)
-                    }
-                }
+                DiskTile(text: model.diskFree.isAvailable ? "\(model.diskFree.text) free" : model.diskDetail, spoken: "\(model.diskFree.spoken) \(model.diskDetail)",
+                         open: open == .disk, toggle: toggle).equatable()
                 drawer(.disk)
             }
             if model.cards.contains(.apps) { apps }
@@ -51,31 +46,7 @@ struct SummaryView: View {
         .onChange(of: open) { bar = nil; slot = nil }
     }
 
-    // MARK: Cards
-
-    private var temperature: some View {
-        HStack(alignment: .bottom, spacing: 12) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(model.cpuTemperature.text).font(.system(size: 46, weight: .semibold)).monospacedDigit()
-                Text(model.temperatureCaption).font(.callout).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            Sparkline(values: model.trend.map(\.temperature), color: Theme.temperature).frame(width: 128, height: 50)
-        }
-        .overlay(alignment: .topTrailing) { chevron(.temperatures) }
-    }
-
-    private var explanation: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: model.thermalState.symbol).foregroundStyle(model.thermalState.color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.explanation).fixedSize(horizontal: false, vertical: true)
-                Text("macOS thermal state: \(model.thermalText.lowercased())").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .tile()
-        .accessibilityElement(children: .combine)
-    }
+    private func toggle(_ card: SummaryCard) { open = open == card ? nil : card }
 
     @ViewBuilder private func small(_ card: SummaryCard) -> some View {
         switch card {
@@ -83,46 +54,15 @@ struct SummaryView: View {
         case .memory: percent(card, "Memory", "memorychip", model.memory, model.memoryDetail)
         case .battery: percent(card, "Battery", "battery.75percent", model.battery, model.batteryDetail)
         default:
-            button(.network, "Network", "\(model.networkDown.spoken) down, \(model.networkUp.spoken) up") {
-                VStack(alignment: .leading, spacing: 5) {
-                    title("Network", "network", .network)
-                    Label(model.networkDown.text, systemImage: "arrow.down")
-                    Label(model.networkUp.text, systemImage: "arrow.up")
-                }
-                .font(.callout.weight(.semibold)).monospacedDigit()
-            }
+            NetworkTile(down: model.networkDown.text, up: model.networkUp.text, spoken: "\(model.networkDown.spoken) down, \(model.networkUp.spoken) up",
+                        open: open == .network, toggle: toggle).equatable()
         }
     }
 
     private func percent(_ card: SummaryCard, _ name: String, _ symbol: String, _ reading: SummaryModel.Reading, _ detail: String) -> some View {
-        button(card, name, reading.isAvailable ? "\(reading.spoken), \(detail)" : reading.spoken) {
-            VStack(alignment: .leading, spacing: 5) {
-                title(name, symbol, card)
-                Text(reading.text).font(.title2.weight(.semibold)).monospacedDigit()
-                Meter(fraction: (reading.value ?? 0) / 100, color: Theme.load)
-                Text(reading.note ?? detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-        }
-    }
-
-    private func title(_ name: String, _ symbol: String, _ card: SummaryCard) -> some View {
-        HStack(spacing: 4) {
-            Label(name, systemImage: symbol).font(.callout).foregroundStyle(.secondary)
-            Spacer(minLength: 0)
-            chevron(card)
-        }
-    }
-
-    private func chevron(_ card: SummaryCard) -> some View {
-        Image(systemName: open == card ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(open == card ? .primary : .secondary)
-    }
-
-    private func button(_ card: SummaryCard, _ name: String, _ value: String, @ViewBuilder label: () -> some View) -> some View {
-        Button { open = open == card ? nil : card } label: { label().spoken(name, value) }
-            .buttonStyle(TileButton(open: open == card))
-            .accessibilityHint(open == card ? "Hides the graph" : "Shows the graph")
-            .accessibilityAddTraits(open == card ? .isSelected : [])
+        // The bar moves in whole percents, like the number above it.
+        PercentTile(card: card, name: name, symbol: symbol, text: reading.text, fraction: ((reading.value ?? 0).rounded()) / 100, detail: reading.note ?? detail,
+                    spoken: reading.isAvailable ? "\(reading.spoken), \(detail)" : reading.spoken, open: open == card, toggle: toggle).equatable()
     }
 
     private var apps: some View {
@@ -134,16 +74,8 @@ struct SummaryView: View {
             }
             .font(.caption).foregroundStyle(.secondary)
             if let note = model.processNote { Text(note).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
-            ForEach(model.processes) { process in
-                HStack(spacing: 8) {
-                    AppIcon(image: AppIcons.shared.icon(process))
-                    Text(process.name).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    Meter(fraction: process.share, color: Theme.load).frame(width: 60)
-                    Text(process.text).monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
-                }
-                .spoken(process.name, process.text)
-            }
+            // Rows are places, not apps, so a change of order replaces words instead of moving views.
+            ForEach(Array(model.processes.enumerated()), id: \.offset) { AppRow(process: $0.element).equatable() }
         }
         .tile()
     }
@@ -305,7 +237,11 @@ private struct HeatLine: View {
             let low = (lowest / 10).rounded(.down) * 10, high = max(low + 20, (highest / 10).rounded(.up) * 10)
             VStack(spacing: 3) {
                 HStack(spacing: 6) {
-                    Canvas { context, size in draw(context, size, low, high, end) }
+                    Drawing(value: points) { pen, size in
+                        let plot = CGRect(x: 0, y: 5, width: size.width - 5, height: size.height - 10)
+                        for level in 0...2 { pen.fill(CGRect(x: 0, y: plot.minY + plot.height * CGFloat(level) / 2 - 0.5, width: size.width, height: 1), Theme.hairline) }
+                        pen.trend(points, in: plot, end.addingTimeInterval(-Self.span)...end, low...high, floor: size.height, color)
+                    }
                     VStack {
                         Text("\(Int(high))°"); Spacer(); Text("\(Int((low + high) / 2))°"); Spacer(); Text("\(Int(low))°")
                     }
@@ -319,30 +255,160 @@ private struct HeatLine: View {
             Text("No temperature recorded yet").foregroundStyle(.secondary)
         }
     }
+}
 
-    private func draw(_ context: GraphicsContext, _ size: CGSize, _ low: Double, _ high: Double, _ end: Date) {
-        let inset: CGFloat = 5
-        func place(_ date: Date, _ value: Double) -> CGPoint {
-            CGPoint(x: (size.width - inset) * CGFloat(1 - end.timeIntervalSince(date) / Self.span), y: inset + CGFloat((high - value) / (high - low)) * (size.height - inset * 2))
+// MARK: Tiles
+
+// Each one compares what it shows and nothing else, so a new reading redraws only the cards whose words or numbers changed.
+// Their sizes are fixed too, so a new number never lays out the panel again.
+
+private struct Chevron: View {
+    let open: Bool
+    var body: some View {
+        Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(open ? .primary : .secondary)
+    }
+}
+
+private struct TileTitle: View {
+    let name: String
+    let symbol: String
+    let open: Bool
+    var body: some View {
+        HStack(spacing: 4) {
+            Label(name, systemImage: symbol).font(.callout).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Chevron(open: open)
         }
-        for level in [low, (low + high) / 2, high] {
-            context.fill(Path(CGRect(x: 0, y: place(end, level).y - 0.5, width: size.width, height: 1)), with: .color(Theme.hairline))
+    }
+}
+
+private struct PercentTile: View, @MainActor Equatable {
+    let card: SummaryCard
+    let name, symbol, text: String
+    let fraction: Double
+    let detail, spoken: String
+    let open: Bool
+    let toggle: (SummaryCard) -> Void
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.card == b.card && a.text == b.text && a.fraction == b.fraction && a.detail == b.detail && a.spoken == b.spoken && a.open == b.open
+    }
+
+    var body: some View {
+        TileFrame(card: card, name: name, spoken: spoken, open: open, toggle: toggle) {
+            VStack(alignment: .leading, spacing: 5) {
+                TileTitle(name: name, symbol: symbol, open: open)
+                Text(text).font(.title2.weight(.semibold)).monospacedDigit().steady()
+                Meter(fraction: fraction, color: Theme.load)
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).steady()
+            }
         }
-        var runs: [[CGPoint]] = [[]]
-        for point in points where end.timeIntervalSince(point.date) <= Self.span {
-            if let value = point.temperature { runs[runs.count - 1].append(place(point.date, value)) } else if !runs[runs.count - 1].isEmpty { runs.append([]) }
+    }
+}
+
+private struct NetworkTile: View, @MainActor Equatable {
+    let down, up, spoken: String
+    let open: Bool
+    let toggle: (SummaryCard) -> Void
+
+    static func == (a: Self, b: Self) -> Bool { a.down == b.down && a.up == b.up && a.spoken == b.spoken && a.open == b.open }
+
+    var body: some View {
+        TileFrame(card: .network, name: "Network", spoken: spoken, open: open, toggle: toggle) {
+            VStack(alignment: .leading, spacing: 5) {
+                TileTitle(name: "Network", symbol: "network", open: open)
+                Label(down, systemImage: "arrow.down").steady()
+                Label(up, systemImage: "arrow.up").steady()
+            }
+            .font(.callout.weight(.semibold)).monospacedDigit()
         }
-        for run in runs where run.count > 1 {
-            var line = Path(); line.addLines(run)
-            var area = line
-            area.addLine(to: CGPoint(x: run[run.count - 1].x, y: size.height)); area.addLine(to: CGPoint(x: run[0].x, y: size.height)); area.closeSubpath()
-            context.fill(area, with: .color(color.opacity(0.14)))
-            context.stroke(line, with: .color(color), style: .init(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
+    }
+}
+
+private struct DiskTile: View, @MainActor Equatable {
+    let text, spoken: String
+    let open: Bool
+    let toggle: (SummaryCard) -> Void
+
+    static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.spoken == b.spoken && a.open == b.open }
+
+    var body: some View {
+        TileFrame(card: .disk, name: "Startup disk", spoken: spoken, open: open, toggle: toggle) {
+            HStack(spacing: 6) {
+                Label("Disk", systemImage: "internaldrive").foregroundStyle(.secondary)
+                Text(text).fontWeight(.semibold).monospacedDigit().steady(.trailing)
+                Chevron(open: open)
+            }
         }
-        if let last = points.last, let value = last.temperature {
-            let end = place(last.date, value)
-            context.fill(Path(ellipseIn: CGRect(x: end.x - 2.5, y: end.y - 2.5, width: 5, height: 5)), with: .color(color))
+    }
+}
+
+private struct TemperatureTile: View, @MainActor Equatable {
+    let text, caption, spoken: String
+    let points: [SummaryModel.TrendPoint]
+    let open: Bool
+    let toggle: (SummaryCard) -> Void
+
+    static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.caption == b.caption && a.open == b.open && a.points == b.points }
+
+    var body: some View {
+        TileFrame(card: .temperatures, name: "CPU hottest zone", spoken: spoken, open: open, toggle: toggle) {
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(text).font(.system(size: 46, weight: .semibold)).monospacedDigit().steady()
+                    Text(caption).font(.callout).foregroundStyle(.secondary)
+                }
+                Sparkline(points: points, color: Theme.temperature).frame(width: 128, height: 50)
+            }
+            .overlay(alignment: .topTrailing) { Chevron(open: open) }
         }
+    }
+}
+
+private struct Explanation: View, Equatable {
+    let text: String
+    let state: ThermalState?
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: state.symbol).foregroundStyle(state.color)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text).fixedSize(horizontal: false, vertical: true)
+                Text("macOS thermal state: \(Format.thermalState(state).lowercased())").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .tile()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct AppRow: View, @MainActor Equatable {
+    let process: SummaryModel.Process
+
+    static func == (a: Self, b: Self) -> Bool { a.process.id == b.process.id && a.process.name == b.process.name && a.process.text == b.process.text }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            AppIcon(image: AppIcons.shared.icon(process))
+            Text(process.name).lineLimit(1).truncationMode(.middle).steady()
+            Meter(fraction: process.share, color: Theme.load).frame(width: 60)
+            Text(process.text).monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
+        }
+        .frame(height: 16)
+        .spoken(process.name, process.text)
+    }
+}
+
+private struct TileFrame<Content: View>: View {
+    let card: SummaryCard
+    let name, spoken: String
+    let open: Bool
+    let toggle: (SummaryCard) -> Void
+    @ViewBuilder let content: Content
+    var body: some View {
+        Button { toggle(card) } label: { content.spoken(name, spoken) }
+            .buttonStyle(TileButton(open: open))
+            .accessibilityHint(open ? "Hides the graph" : "Shows the graph")
+            .accessibilityAddTraits(open ? .isSelected : [])
     }
 }
 
@@ -362,6 +428,9 @@ private struct TileButton: ButtonStyle {
 }
 
 private extension View {
+    /// Takes the width on offer, whatever the text inside says.
+    func steady(_ edge: Alignment = .leading) -> some View { frame(maxWidth: .infinity, alignment: edge) }
+
     func tile() -> some View {
         padding(11).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Theme.panel, in: .rect(cornerRadius: Theme.corner))

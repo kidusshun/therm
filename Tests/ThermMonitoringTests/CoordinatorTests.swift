@@ -58,24 +58,46 @@ private func drain(_ collector: MonitoringCollector) async throws {
 }
 
 @Suite(.timeLimit(.minutes(1))) struct CoordinatorTests {
-    @Test func normalCadencesAreIndependentAcrossThirtySeconds() async {
+    @Test func normalCadencesAreIndependentAcrossOneMinute() async {
         let clock = TestClock(), store = SnapshotStore()
         let cpu = RecordingProvider(.cpu), processes = RecordingProvider(.processes), capacity = RecordingProvider(.diskCapacity)
         let collector = MonitoringCollector(providers: [cpu, processes, capacity], store: store, now: clock.now)
         await collector.start()
-        for second in 0...30 {
-            if second > 0 { clock.advance(1) }
+        _ = await acquired([.cpu, .processes, .diskCapacity], at: clock.now(), from: store)
+        clock.advance(2)
+        // Rates follow their baseline quickly. Capacity has no baseline to wait for.
+        await collector.collectDue()
+        _ = await acquired([.cpu, .processes], at: clock.now(), from: store)
+        #expect(await capacity.reads == 1)
+        for second in stride(from: 0, through: 60, by: 5) {
+            if second > 0 { clock.advance(5) }
             await collector.collectDue()
             var ids: [MetricID] = []
-            if second % 2 == 0 { ids.append(.cpu) }
-            if second % 5 == 0 { ids.append(.processes) }
-            if second % 30 == 0 { ids.append(.diskCapacity) }
+            if second % 10 == 0 { ids.append(.cpu) }
+            if second % 30 == 0 { ids.append(.processes) }
+            if second == 60 { ids.append(.diskCapacity) }
+            if second == 0 { continue }
             if !ids.isEmpty { _ = await acquired(ids, at: clock.now(), from: store) }
         }
-        #expect(await cpu.reads == 16)
-        #expect(await processes.reads == 7)
+        #expect(await cpu.reads == 8)
+        #expect(await processes.reads == 4)
         #expect(await capacity.reads == 2)
         await collector.stop()
+    }
+
+    @Test func ticksLandOncePerBucketAndSlowReadingsShareThem() {
+        let start = Date(timeIntervalSince1970: 1_790_000_004.2)
+        for configuration in [SamplingConfiguration(), .init(profile: .batterySaver), .init(popoverVisible: true), .init(profile: .batterySaver, popoverVisible: true)] {
+            #expect(configuration.tick < SamplingConfiguration.gap)
+            var time = start, buckets: [Int] = []
+            for index in 0..<20 {
+                // As late as the timer's tolerance allows on every other tick.
+                time += configuration.delay(after: .init(date: time, uptime: 0)) * (index % 2 == 0 ? 1 : 1.1)
+                buckets.append(Int(time.timeIntervalSince1970) / Int(configuration.tick))
+            }
+            #expect(zip(buckets, buckets.dropFirst()).allSatisfy { $1 - $0 == 1 })
+            for id in MetricID.allCases { #expect(configuration.interval(for: id).truncatingRemainder(dividingBy: configuration.tick) == 0) }
+        }
     }
 
     @Test func visibilityAndSaverChangesKeepTheSameBaselinesAndSlowCadence() async {
@@ -84,23 +106,20 @@ private func drain(_ collector: MonitoringCollector) async throws {
         let collector = MonitoringCollector(providers: [cpu, processes, capacity], store: store, now: clock.now)
         await collector.start()
         _ = await acquired([.cpu, .processes, .diskCapacity], at: clock.now(), from: store)
-        clock.advance(1)
+        clock.advance(2)
         await collector.configure(.init(popoverVisible: true))
         await collector.collectDue()
         _ = await acquired([.cpu], at: clock.now(), from: store)
         #expect(await cpu.resets == 1)
-        clock.advance(1)
+        clock.advance(2)
         await collector.configure(.init(profile: .batterySaver, popoverVisible: true))
         await collector.collectDue()
-        _ = await acquired([.cpu], at: clock.now(), from: store)
-        clock.advance(4)
-        await collector.collectDue()
-        #expect(await cpu.reads == 3)
-        #expect(await processes.reads == 1)
-        clock.advance(1)
-        await collector.collectDue()
-        _ = await acquired([.cpu], at: clock.now(), from: store)
+        #expect(await cpu.reads == 2)
         clock.advance(3)
+        await collector.collectDue()
+        _ = await acquired([.cpu], at: clock.now(), from: store)
+        #expect(await processes.reads == 2)
+        clock.advance(10)
         await collector.collectDue()
         _ = await acquired([.processes], at: clock.now(), from: store)
         #expect(await capacity.reads == 1)
@@ -113,11 +132,11 @@ private func drain(_ collector: MonitoringCollector) async throws {
         let cpu = RecordingProvider(.cpu), slow = RecordingProvider(.diskIO, blockFirst: true)
         let collector = MonitoringCollector(providers: [cpu, slow], store: store, now: clock.now)
         await collector.start()
-        _ = await acquired([.cpu], at: clock.now(), from: store)
-        // Let the gated provider enter before exercising cancellation.
+        // Let the gated provider enter before exercising cancellation. It holds back its own round, and no later one.
         while await slow.reads == 0 { await Task.yield() }
+        while await cpu.reads == 0 { await Task.yield() }
         for _ in 0..<4 {
-            clock.advance(2)
+            clock.advance(10)
             await collector.collectDue()
             _ = await acquired([.cpu], at: clock.now(), from: store)
         }
@@ -135,7 +154,7 @@ private func drain(_ collector: MonitoringCollector) async throws {
         try await drain(collector)
         let old = await store.current(at: clock.now().uptime)
         #expect(old.diskIO.value == nil)
-        clock.advance(2)
+        clock.advance(10)
         await collector.collectDue()
         _ = await acquired([.diskIO], at: clock.now(), from: store)
         #expect(await slow.resets == 2)
@@ -160,7 +179,7 @@ private func drain(_ collector: MonitoringCollector) async throws {
         _ = await acquired([.cpu], at: clock.now(), from: store)
         for _ in 0..<20 { await collector.start(configuration: .init(popoverVisible: true)) }
         #expect(await cpu.reads == 1)
-        clock.advance(1)
+        clock.advance(2)
         await collector.collectDue()
         _ = await acquired([.cpu], at: clock.now(), from: store)
         #expect(await cpu.reads == 2)
@@ -176,17 +195,17 @@ private func drain(_ collector: MonitoringCollector) async throws {
         await collector.start()
         while await sensors.reads == 0 { await Task.yield() }
         await collector.configure(.init(profile: .batterySaver))
-        clock.advance(7)
+        clock.advance(31)
         await sensors.release()
         try await drain(collector)
-        // The old normal-profile read keeps its original deadline, not a newly granted 15 seconds.
+        // The old normal-profile read keeps its original deadline, not a newly granted minute.
         #expect(await store.current(at: clock.now().uptime).sensors.value == nil)
         await collector.collectDue()
         let current = await acquired([.sensors], at: clock.now(), from: store)
-        #expect(current.sensors.maximumAge == 15)
-        #expect(current.sensors.value?.first?.measurement.maximumAge == 15)
-        #expect(current.hottestCPU(at: clock.now().uptime + 14) != nil)
-        #expect(current.hottestCPU(at: clock.now().uptime + 16) == nil)
+        #expect(current.sensors.maximumAge == 60)
+        #expect(current.sensors.value?.first?.measurement.maximumAge == 60)
+        #expect(current.hottestCPU(at: clock.now().uptime + 59) != nil)
+        #expect(current.hottestCPU(at: clock.now().uptime + 61) == nil)
         await collector.stop()
     }
 
@@ -222,11 +241,11 @@ private func drain(_ collector: MonitoringCollector) async throws {
         await collector.configure(.init(profile: .batterySaver))
         await collector.collectDue()
         #expect(await cpu.reads == 1)
-        clock.advance(1)
+        clock.advance(2)
         await collector.configure(.init(profile: .batterySaver))
         await collector.collectDue()
         let fresh = await acquired([.cpu], at: clock.now(), from: store)
-        #expect(fresh.cpu.maximumAge == 15)
+        #expect(fresh.cpu.maximumAge == 60)
         #expect(fresh.cpu.currentValue(at: clock.now().uptime + 4) != nil)
         #expect(await cpu.resets == 1)
         await collector.stop()

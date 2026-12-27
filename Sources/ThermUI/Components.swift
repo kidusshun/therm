@@ -17,42 +17,37 @@ struct Meter: View {
     }
 }
 
-/// A trend without axes. Gaps in the data stay gaps in the line.
+/// A trend without axes, placed by time. Gaps in the data stay gaps in the line.
 struct Sparkline: View {
-    let values: [Double?]
+    let points: [SummaryModel.TrendPoint]
     let color: Color
-    /// Keeps ordinary wobble from filling the whole height.
-    private static let minimumSpan = 10.0
 
     var body: some View {
-        Canvas { context, size in
-            let present = values.compactMap { $0 }
-            guard present.count > 1, var low = present.min(), var high = present.max() else { return }
-            if high - low < Self.minimumSpan { let middle = (high + low) / 2; low = middle - Self.minimumSpan / 2; high = middle + Self.minimumSpan / 2 }
+        Drawing(value: points) { pen, size in
+            let present = points.compactMap(\.temperature)
+            guard present.count > 1, let start = points.first?.date, let end = points.last?.date, end > start, var low = present.min(), var high = present.max() else { return }
+            // At least ten degrees tall, so ordinary wobble doesn't fill the whole height.
+            if high - low < 10 { let middle = (high + low) / 2; low = middle - 5; high = middle + 5 }
             let inset: CGFloat = 3
-            let step = (size.width - inset * 2) / CGFloat(max(1, values.count - 1))
-            func point(_ index: Int, _ value: Double) -> CGPoint {
-                CGPoint(x: inset + CGFloat(index) * step,
-                        y: size.height - inset - CGFloat((value - low) / (high - low)) * (size.height - inset * 2))
-            }
-            var runs: [[CGPoint]] = [[]]
-            for (index, value) in values.enumerated() {
-                if let value { runs[runs.count - 1].append(point(index, value)) } else if !runs[runs.count - 1].isEmpty { runs.append([]) }
-            }
-            for run in runs where run.count > 1 {
-                var line = Path(); line.addLines(run)
-                var area = line
-                area.addLine(to: CGPoint(x: run[run.count - 1].x, y: size.height))
-                area.addLine(to: CGPoint(x: run[0].x, y: size.height)); area.closeSubpath()
-                context.fill(area, with: .color(color.opacity(0.12)))
-                context.stroke(line, with: .color(color), style: .init(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
-            }
-            if let index = values.indices.last, let value = values[index] {
-                let end = point(index, value)
-                context.fill(Path(ellipseIn: CGRect(x: end.x - 2.5, y: end.y - 2.5, width: 5, height: 5)), with: .color(color))
-            }
+            let plot = CGRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset)
+            pen.trend(points, in: plot, start...end, low...high, floor: size.height, color)
         }
         .accessibilityHidden(true)
+    }
+}
+
+extension Pen {
+    /// The line, broken at gaps, with a dot on the newest reading.
+    func trend(_ points: [SummaryModel.TrendPoint], in plot: CGRect, _ time: ClosedRange<Date>, _ values: ClosedRange<Double>, floor: CGFloat, _ color: Color) {
+        let span = time.upperBound.timeIntervalSince(time.lowerBound), height = values.upperBound - values.lowerBound
+        var run: [CGPoint] = []
+        for point in points where time.contains(point.date) {
+            if let value = point.temperature {
+                run.append(.init(x: plot.minX + plot.width * CGFloat(point.date.timeIntervalSince(time.lowerBound) / span), y: plot.maxY - plot.height * CGFloat((value - values.lowerBound) / height)))
+            } else { trend(run, floor: floor, color); run = [] }
+        }
+        trend(run, floor: floor, color)
+        if let last = run.last, points.last?.temperature != nil { dot(last, 2.5, color) }
     }
 }
 

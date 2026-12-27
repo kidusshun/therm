@@ -46,16 +46,13 @@ struct Ring<Center: View>: View {
 
     var body: some View {
         ZStack {
-            Canvas { context, box in
+            Drawing(value: parts) { pen, box in
                 let radius = min(box.width, box.height) / 2 - width / 2, middle = CGPoint(x: box.width / 2, y: box.height / 2)
-                func arc(_ from: Double, _ to: Double) -> Path {
-                    Path { $0.addArc(center: middle, radius: radius, startAngle: .degrees(from * 360 - 90), endAngle: .degrees(to * 360 - 90), clockwise: false) }
-                }
-                context.stroke(arc(0, 1), with: .color(.primary.opacity(0.13)), lineWidth: width)
+                pen.arc(middle, radius, from: 0, to: 1, width: width, .primary.opacity(0.13))
                 var start = 0.0
                 for part in parts where part.fraction > 0 {
                     let end = min(1, start + part.fraction)
-                    context.stroke(arc(start, end), with: .color(part.color), lineWidth: width)
+                    pen.arc(middle, radius, from: start, to: end, width: width, part.color)
                     start = end
                 }
             }
@@ -119,6 +116,7 @@ struct CoreRings: View {
 /// Bars stacked upward from a baseline and, optionally, one series mirrored below it. Each half has its own scale, named by the labels around it.
 struct BarStrip: View {
     struct Column: Equatable { var up: [Double?]; var down: Double? }
+    private struct Shown: Equatable { let columns: [Column]; let top: Double; let bottom: Double?; let hovered: Int? }
     let columns: [Column]
     let colors: [Color]
     var downColor = Color.clear
@@ -128,7 +126,7 @@ struct BarStrip: View {
 
     var body: some View {
         GeometryReader { box in
-            Canvas { context, size in
+            Drawing(value: Shown(columns: columns, top: top, bottom: bottom, hovered: hovered)) { pen, size in
                 guard !columns.isEmpty else { return }
                 let step = size.width / CGFloat(columns.count), gap = min(1.5, step * 0.3)
                 let base = bottom == nil ? size.height : size.height / 2
@@ -139,15 +137,15 @@ struct BarStrip: View {
                     for (value, color) in zip(column.up, colors) {
                         guard let value else { continue }
                         let height = max(value > 0 ? 1 : 0, CGFloat(min(1, value / max(top, .leastNonzeroMagnitude))) * base)
-                        context.fill(Path(CGRect(x: x, y: max(0, y - height), width: width, height: min(y, height))), with: .color(color.opacity(strength)))
+                        pen.fill(CGRect(x: x, y: max(0, y - height), width: width, height: min(y, height)), color.opacity(strength))
                         y -= height
                     }
                     if let value = column.down, let bottom {
                         let height = max(1, CGFloat(min(1, value / max(bottom, .leastNonzeroMagnitude))) * (size.height - base))
-                        context.fill(Path(CGRect(x: x, y: base, width: width, height: height)), with: .color(downColor.opacity(strength)))
+                        pen.fill(CGRect(x: x, y: base, width: width, height: height), downColor.opacity(strength))
                     }
                 }
-                context.fill(Path(CGRect(x: 0, y: base - (bottom == nil ? 1 : 0.5), width: size.width, height: 1)), with: .color(.primary.opacity(0.13)))
+                pen.fill(CGRect(x: 0, y: base - (bottom == nil ? 1 : 0.5), width: size.width, height: 1), .primary.opacity(0.13))
             }
             .contentShape(.rect)
             .onContinuousHover { phase in
@@ -175,12 +173,13 @@ struct BatteryBars: View {
     var scale = false
     @Binding var hovered: BatteryHistory.Slot?
     var choose: (BatteryHistory.Slot) -> Void = { _ in }
+    private struct Shown: Equatable { let history: BatteryHistory; let hovered: BatteryHistory.Slot? }
     private static let strip: CGFloat = 12, labels: CGFloat = 16
 
     var body: some View {
         let lead: CGFloat = scale ? 40 : 0
         GeometryReader { box in
-            Canvas { context, size in draw(context, size, lead) }
+            Drawing(value: Shown(history: history, hovered: hovered)) { pen, size in draw(pen, size, lead) }
                 .contentShape(.rect)
                 .onContinuousHover { phase in
                     if case .active(let place) = phase { hovered = slot(at: place.x - lead, width: box.size.width - lead) } else { hovered = nil }
@@ -200,16 +199,17 @@ struct BatteryBars: View {
         return history.slots[min(history.slots.count - 1, Int(x / width * CGFloat(history.slots.count)))]
     }
 
-    private func draw(_ context: GraphicsContext, _ size: CGSize, _ lead: CGFloat) {
+    private func draw(_ pen: Pen, _ size: CGSize, _ lead: CGFloat) {
         let width = size.width - lead, step = width / CGFloat(history.slots.count), gap = min(1.5, step * 0.3)
         let domain = history.domain, span = domain.upperBound.timeIntervalSince(domain.lowerBound)
         func x(_ date: Date) -> CGFloat { lead + CGFloat(date.timeIntervalSince(domain.lowerBound) / span) * width }
 
         for level in scale ? [0.0, 50, 100] : [0, 100] {
             let y = height - CGFloat(level / 100) * (height - 1) - 0.5
-            context.fill(Path(CGRect(x: lead, y: y, width: width, height: 1)), with: .color(Theme.hairline))
+            pen.fill(CGRect(x: lead, y: y, width: width, height: 1), Theme.hairline)
             if scale {
-                context.draw(Text(Format.percent(level)).font(.caption).foregroundStyle(.secondary), at: .init(x: 0, y: max(6, min(height - 6, y))), anchor: .leading)
+                let text = pen.text(Format.percent(level)), tall = text.size().height
+                text.draw(at: .init(x: 0, y: max(6, min(height - 6, y)) - tall / 2))
             }
         }
         for (index, slot) in history.slots.enumerated() {
@@ -217,25 +217,19 @@ struct BatteryBars: View {
             let color = slot.onPower.map { $0 ? Theme.load : Theme.second } ?? .gray
             let tall = max(1, CGFloat(charge / 100) * height)
             let bar = CGRect(x: lead + CGFloat(index) * step + gap / 2, y: height - tall, width: step - gap, height: tall)
-            context.fill(Path(roundedRect: bar, cornerRadius: min(1, bar.width / 3)), with: .color(color.opacity(hovered == nil || hovered == slot ? 1 : 0.45)))
+            pen.fill(bar, color.opacity(hovered == nil || hovered == slot ? 1 : 0.45), corner: min(1, bar.width / 3))
         }
         for stretch in history.connected {
             let from = max(lead, x(stretch.lowerBound)), to = min(size.width, x(stretch.upperBound))
             guard to > from else { continue }
             let bar = CGRect(x: from, y: height + 4, width: max(2, to - from), height: 7)
-            context.fill(Path(roundedRect: bar, cornerRadius: min(2, bar.width / 2)), with: .color(Theme.load))
-            if bar.width > 16 {
-                let bolt = context.resolve(Text(Image(systemName: "bolt.fill")).font(.system(size: 9, weight: .bold)))
-                let middle = CGPoint(x: bar.midX, y: bar.midY)
-                context.draw(context.resolve(Text(Image(systemName: "bolt.fill")).font(.system(size: 13, weight: .black)).foregroundStyle(Theme.panel)), at: middle)
-                context.draw(bolt, at: middle)
-            }
+            pen.fill(bar, Theme.load, corner: min(2, bar.width / 2))
+            if bar.width > 16 { pen.bolt(at: .init(x: bar.midX, y: bar.midY)) }
         }
         for mark in Self.marks(history, wide: scale) {
-            let place = x(mark.date), text = context.resolve(Text(mark.text).font(.caption).foregroundStyle(.secondary))
-            let half = text.measure(in: size).width / 2
-            guard place - half >= lead, place + half <= size.width else { continue }
-            context.draw(text, at: .init(x: place, y: height + Self.strip + Self.labels / 2 + 1))
+            let place = x(mark.date), text = pen.text(mark.text), box = text.size()
+            guard place - box.width / 2 >= lead, place + box.width / 2 <= size.width else { continue }
+            text.draw(at: .init(x: place - box.width / 2, y: height + Self.strip + (Self.labels - box.height) / 2 + 1))
         }
     }
 
@@ -297,4 +291,16 @@ extension BatteryRange {
         }
     }
     var spoken: String { "Last \(title)" }
+}
+
+private extension Pen {
+    /// A charging bolt with an edge in the card's color, so it stands out from the strip behind it.
+    func bolt(at center: CGPoint) {
+        for (size, weight, color) in [(13.0, NSFont.Weight.black, Theme.panel), (9, .bold, .primary)] {
+            let style = NSImage.SymbolConfiguration(pointSize: size, weight: weight).applying(.init(paletteColors: [NSColor(color)]))
+            guard let image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: nil)?.withSymbolConfiguration(style) else { return }
+            image.draw(in: .init(x: center.x - image.size.width / 2, y: center.y - image.size.height / 2, width: image.size.width, height: image.size.height),
+                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+    }
 }

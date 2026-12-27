@@ -53,7 +53,8 @@ import Testing
         let store = HistoryStore(url: temporary()), end = Int(now.timeIntervalSince1970) / 300 * 300
         try await store.open()
         try await store.write([bucket(end - 31 * 86_400, 10, false), bucket(end - 20 * 86_400, 50, true), bucket(end - 60, 71, false), bucket(end, 70, false)], now: now)
-        #expect(try await store.scalar("SELECT count(*) FROM samples") as? Int64 == 2)
+        try await store.flush(now: now)
+        #expect(try await store.scalar("SELECT count(*) FROM blocks") as? Int64 == 2)
         #expect(try await store.battery(.day, now: now).slots.compactMap(\.charge).count == 1)
         let month = try await store.battery(.month, now: now)
         #expect(month.slots.compactMap(\.charge) == [50, 70.5])
@@ -65,15 +66,16 @@ import Testing
 
     @Test func filesFromTheFirstVersionKeepTheirDayOfCharge() async throws {
         let url = temporary(), end = Int(now.timeIntervalSince1970) / 300 * 300
-        let store = HistoryStore(url: url)
-        try await store.open()
-        try await store.write((0..<12).map { bucket(end - (11 - $0) * 300, $0 < 6 ? 60 - Double($0) : 55 + Double($0), nil) }, now: now)
-        try await store.execute("DROP TABLE battery; PRAGMA user_version=1")
-        await store.close()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let rows = (0..<12).map { index -> String in
+            let charge = index < 6 ? 60 - index : 55 + index
+            return "(1, \(end - (11 - index) * 300), \(charge), \(charge), \(charge))"
+        }
+        try OlderFiles.make(at: url, version: 1, sql: "INSERT INTO series VALUES (1, 'batteryCharge'); INSERT INTO samples VALUES \(rows.joined(separator: ", "));")
 
         let upgraded = HistoryStore(url: url)
         try await upgraded.open()
-        #expect(try await upgraded.scalar("PRAGMA user_version") as? Int64 == 2)
+        #expect(try await upgraded.scalar("PRAGMA user_version") as? Int64 == 3)
         #expect(try await upgraded.points(HistoryMetric.batteryCharge.key, range: .day, now: now).count == 12)
         let day = try await upgraded.battery(.day, now: now)
         #expect(day.slots.compactMap(\.onPower).first == false)

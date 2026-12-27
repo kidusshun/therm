@@ -58,6 +58,8 @@ import SwiftUI
     }
 
     func run() async throws {
+        if CommandLine.arguments.contains("--providers") { return try await measureProviders() }
+        if CommandLine.arguments.contains("--redraws") { return try await measureRedraws() }
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         // `--history=file` starts from a copy of an existing history, to check upgrades against real data.
         if let option = CommandLine.arguments.first(where: { $0.hasPrefix("--history=") }) {

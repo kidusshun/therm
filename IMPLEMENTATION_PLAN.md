@@ -113,7 +113,7 @@ Implementation and actual-host observations: [native provider validation](docs/N
 
 **Start in:** the independent monitoring layer, `Kit/plugins/Repeater.swift`, reader lifecycle logic, and sleep/wake hooks.
 
-- [x] Sample fast metrics every two seconds with the popover closed and every second while it is open; update processes every five seconds and capacity/battery-health fields every 30 seconds.
+- [x] Sample fast metrics every two seconds with the popover closed and every second while it is open; update processes every five seconds and capacity/battery-health fields every 30 seconds. Slowed on 2026-12-27; see [sampling](docs/SAMPLING_COORDINATOR.md).
 - [x] Add the battery-saver profile: five-second fast sampling and ten-second process sampling.
 - [x] Prevent overlapping reads and unbounded work queues; isolate slow/failing providers. Cancel old schedules before applying settings changes.
 - [x] Use monotonic elapsed time for rates, utilization, and alert durations, and wall time for persisted history.

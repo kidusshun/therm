@@ -111,7 +111,7 @@ struct GeneralPane: View {
                         }
                         .fixedSize()
                     }
-                    SettingRow(title: "Battery saver", detail: "Reads every 5 seconds instead of every 1 or 2.") {
+                    SettingRow(title: "Battery saver", detail: "Reads half as often: every 20 seconds, or every 5 while a window is open.") {
                         Toggle("", isOn: Binding(get: { app.preferences.samplingProfile == .batterySaver },
                                                  set: { app.preferences.samplingProfile = $0 ? .batterySaver : .normal }))
                             .toggleStyle(.switch).controlSize(.small)
@@ -312,7 +312,6 @@ struct HistoryPane: View {
             Button("Clear history…") { confirming = true }
         }
         .task(id: app.historyRevision) {
-            await app.history.writeFinished()
             size = await app.history.store.fileSize
         }
         .confirmationDialog("Clear all stored history?", isPresented: $confirming) {

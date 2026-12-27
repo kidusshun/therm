@@ -69,9 +69,16 @@ private func interface(_ id: String = "1:en0", generation: String = "a", active:
 
 @Test func routingParserAcceptsShortAddressMessagesAndRejectsTruncation() throws {
     let bytes: [UInt8] = [8, 0, 5, 12, 0, 0, 0, 0, 4, 0, 5, 12]
-    #expect(try NetworkProvider.messageRanges(bytes) == [0..<8, 8..<12])
+    #expect(try NetworkProvider.messageRanges(bytes[...]) == [0..<8, 8..<12])
     #expect(throws: ProviderFailure.self) { try NetworkProvider.messageRanges([0, 0, 5, 12]) }
     #expect(throws: ProviderFailure.self) { try NetworkProvider.messageRanges([8, 0, 5, 12]) }
+}
+
+@Test func interfaceNamesComeFromTheLinkAddress() {
+    let address: [UInt8] = [20, UInt8(AF_LINK), 4, 0, 6, 3, 6, 0] + Array("en0".utf8) + [1, 2, 3, 4, 5, 6]
+    #expect(NetworkProvider.name(address[...]) == "en0")
+    #expect(NetworkProvider.name(address[..<9]) == nil)
+    #expect(NetworkProvider.name([20, UInt8(AF_INET), 4, 0, 6, 3, 6, 0]) == nil)
 }
 
 @Test func storageRatesDeduplicateIDsAndAncestry() {

@@ -14,7 +14,7 @@ public enum AlertEvent: Equatable, Sendable {
 /// so missing data and sleep never count toward them.
 public struct AlertEngine: Sendable {
     /// Longer pauses between evaluations are treated as gaps rather than as elapsed time.
-    static let longestStep: TimeInterval = 20
+    static let longestStep = SamplingConfiguration.gap
 
     private struct State: Sendable {
         var held: TimeInterval = 0

@@ -17,19 +17,38 @@ To remove Therm: turn off login startup in Settings, quit, then delete the app a
 
 ## Cost
 
-`make measure` runs the Release code with real sensors in an isolated profile, for one minute per state. CPU is a share of one core.
+Reduced on 2026-12-27. The packaged app with everything closed, on a Mac in use:
 
-| State | CPU | Target | Resident memory | Footprint |
+| | Before | After | Change |
+| --- | --- | --- | --- |
+| Instructions a second | 24.6 million | 2.7 million | −89% |
+| CPU, share of one core | 1.2% | 0.25% | −80% |
+| Wakeups a second | 4.2 | 0.7 | −83% |
+| Written to disk | 1.6 MB a minute | 38 KB a minute | −98% |
+| History file, the same readings | 5.9 MB | 0.6 MB | −90% |
+| App | 6.8 MB | 1.9 MB | −72% |
+
+Before is two minutes and after is eight. An empty menu-bar app has a footprint of 12 MB on this Mac; Therm's is about 14 MB, and about 40 MB after its windows have been opened.
+
+`make measure` runs the Release code with real sensors in an isolated profile, for one minute per state:
+
+| State | CPU, before | CPU, after | Footprint, before | Footprint, after |
 | --- | --- | --- | --- | --- |
-| Everything closed | 1.11% | under 2% | 51 MB | 15 MB |
-| Panel open | 2.93% | under 5% | 80 MB | 132 MB |
-| Panel with a graph open | 2.76% | under 5% | 82 MB | 207 MB |
-| Details open | 3.04% | under 5% | 104 MB | 150 MB |
-| Closed again | 0.93% | under 2% | 102 MB | 45 MB |
+| Everything closed | 1.11% | 0.11% | 15 MB | 14 MB |
+| Panel open | 2.93% | 0.69% | 132 MB | 26 MB |
+| Panel with a graph open | 2.76% | 0.99% | 207 MB | 29 MB |
+| Details open | 3.04% | 1.29% | 150 MB | 50 MB |
+| Closed again | 0.93% | 0.12% | 45 MB | 42 MB |
 
-Resident memory stays under the 150 MB target in every state. Footprint, which also counts graphics memory, does not: it reached 207 MB with a graph open and fell back to 45 MB once everything was closed.
+Moving the pointer over an open window costs CPU too, so those rows vary with what else is happening. Two options of `ThermAcceptance` give steadier numbers for comparing builds: `--redraws` feeds a window the same made-up updates every time (panel 14.8 to 7.9 million instructions per update), and `--providers` measures each reading (43.7 to 13.8 million per round).
 
-The CPU share depends on which cores macOS picks. An earlier build of the details window took anywhere from 3.8% to 6.9% while doing the same amount of work. `make measure` therefore also prints instructions per second, which is the number to compare between versions: 28, 71, 77, 77 and 22 million in the five states above. The Mac was in use during the run.
+What made the difference:
+
+- Reading every ten seconds instead of two while closed, and every two instead of one while open, with one wakeup per round ([sampling](SAMPLING_COORDINATOR.md)).
+- Asking macOS only for what is used: names for ten processes instead of hundreds, five battery fields instead of the whole record, and network names from data already in hand.
+- One compressed record per five minutes of history instead of forty rows every ten seconds. Values keep three digits. A power cut can lose up to five minutes.
+- Drawing graphs with Core Graphics. SwiftUI's `Canvas` loaded the Metal renderer, which held about 80 MB.
+- Leaving out translations and pictures from Stats that Therm never shows.
 
 ## Checks
 
@@ -43,7 +62,7 @@ The CPU share depends on which cores macOS picks. An earlier build of the detail
 | Packaged app: history file permissions | Readable only by the user |
 | Alert duration, recovery, cooldown, stale data, sleep gaps, notifications off | Pass in tests with a controlled clock |
 | History across a relaunch, damaged file, newer version, size limit | Pass in tests |
-| Upgrading a history file from before battery history | Pass in tests, and on a copy of a real file |
+| Upgrading history files from both earlier formats | Pass in tests, and on a real file |
 
 ## Not verified
 

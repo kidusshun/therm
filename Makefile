@@ -68,9 +68,12 @@ SIGN_IDENTITY ?= -
 PACKAGE = $(CURDIR)/build/package/Therm.app
 
 package:
-	xcodebuild -project Stats.xcodeproj -scheme Therm -configuration Release -destination 'platform=macOS,arch=arm64' ARCHS=arm64 -derivedDataPath "$(LOCAL_DERIVED_DATA)" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= build
+	xcodebuild -project Stats.xcodeproj -scheme Therm -configuration Release -destination 'platform=macOS,arch=arm64' ARCHS=arm64 -derivedDataPath "$(LOCAL_DERIVED_DATA)" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= SWIFT_OPTIMIZATION_LEVEL=-Osize build
+	python3 Kit/scripts/check-therm-build.py "$(LOCAL_DERIVED_DATA)/Build/Products/Release/Therm.app"
 	mkdir -p "$(CURDIR)/build/package"
 	rsync -a --delete "$(LOCAL_DERIVED_DATA)/Build/Products/Release/Therm.app/" "$(PACKAGE)/"
+	# The check above needs the names in the binary. The finished app does not.
+	strip -rSTx "$(PACKAGE)/Contents/MacOS/Therm"
 	codesign --force --sign "$(SIGN_IDENTITY)" --options runtime "$(PACKAGE)"
 	codesign --verify --strict "$(PACKAGE)"
 	python3 Kit/scripts/check-therm-build.py "$(PACKAGE)"

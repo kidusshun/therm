@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import ThermMonitoring
 
@@ -53,7 +54,7 @@ import Testing
         let points = try await store.points("cpuLoad", range: .quarterHour, now: date(610))
         #expect(points.map(\.maximum) == [20, 99, 30])
         #expect(points.map(\.date) == [date(0), date(10), date(600)])
-        #expect(try await store.peak("cpuLoad", range: .hour, now: date(610)) == .init(date: date(10), value: 99))
+        #expect(try await store.peak("cpuLoad", from: date(-3_000), to: date(610)) == .init(date: date(10), value: 99))
         let moment = try await store.moment(at: date(4))
         #expect(moment?.apps.map(\.name) == ["Xcode", "Safari"])
         #expect(moment?.thermalState == .serious)
@@ -79,8 +80,9 @@ import Testing
         try await store.open()
         try await store.write([bucket(0, ["cpuLoad": [1]], apps: [("Old", 1)])], now: date(0))
         try await store.write([bucket(90_000, ["cpuLoad": [2]])], now: date(90_000))
-        #expect(try await store.scalar("SELECT count(*) FROM samples") as? Int64 == 1)
-        #expect(try await store.scalar("SELECT count(*) FROM apps") as? Int64 == 0)
+        try await store.flush(now: date(90_000))
+        #expect(try await store.buckets(from: date(-100_000), to: date(100_000)).map(\.date) == [date(90_000)])
+        #expect(try await store.scalar("SELECT count(*) FROM blocks") as? Int64 == 1)
     }
 
     @Test func sizeStaysUnderTheLimitAndNewestDataSurvives() async throws {
@@ -96,7 +98,7 @@ import Testing
             largest = max(largest, await store.fileSize)
         }
         #expect(largest <= limit)
-        #expect(try await store.scalar("SELECT max(bucket) FROM samples") as? Int64 == Int64(base + 35_990))
+        #expect(try await store.buckets(.day, now: date(36_000)).last?.date == date(35_990))
     }
 
     @Test func aFullDayFitsComfortably() async throws {
@@ -111,8 +113,66 @@ import Testing
         }
         let size = await store.fileSize
         print("Full day: \(size / 1_024) KiB")
-        #expect(size < HistoryStore.sizeLimit)
-        #expect(try await store.scalar("SELECT count(DISTINCT bucket) FROM samples") as? Int64 == 8_640)
+        #expect(size < 2 * 1_048_576)
+        // A block is dropped as a whole when its first reading is a day old.
+        #expect(try await store.buckets(.day, now: date(86_390)).count > 8_640 - 30)
+    }
+
+    @Test func blocksKeepEveryReadingToThreeDigits() throws {
+        let start = HistoryBlock.start(of: base)
+        var full = bucket(start - base + 20, ["cpuLoad": [12.345, 80.06], "diskFree": [101_345_678_901]], apps: [("Xcode", 412.4), ("Safari", 9)], state: .fair)
+        full.onPower = false
+        let sparse = bucket(start - base + 290, ["cpuLoad": [0]], state: nil)
+        let read = try HistoryBlock.decode(HistoryBlock([full, sparse], start: start).encoded()).buckets(from: start)
+        #expect(read.map(\.start) == [start + 20, start + 290])
+        #expect(read[0].series["cpuLoad"]?.minimum == 12.3 && read[0].series["cpuLoad"]?.maximum == 80.1 && read[0].series["cpuLoad"]?.average == 46.2)
+        #expect(read[0].series["diskFree"]?.average == 101_000_000_000)
+        #expect(read[0].processes.map(\.name) == ["Xcode", "Safari"] && read[0].processes.first?.cpuPercent == 412)
+        #expect(read[0].thermalState == .fair && read[0].onPower == false)
+        #expect(read[1].series.count == 1 && read[1].series["cpuLoad"]?.maximum == 0 && read[1].thermalState == nil && read[1].onPower == nil)
+    }
+
+    @Test func aBlockIsWrittenOnceItIsOverAndWaitingReadingsAreVisible() async throws {
+        let store = HistoryStore(url: temporary()), start = HistoryBlock.start(of: base) - base
+        try await store.open()
+        for offset in stride(from: 0, to: 300, by: 10) { try await store.write([bucket(start + offset, ["cpuLoad": [5]])], now: date(start + offset)) }
+        #expect(try await store.scalar("SELECT count(*) FROM blocks") as? Int64 == 0)
+        #expect(try await store.points("cpuLoad", range: .quarterHour, now: date(start + 300)).count == 30)
+        try await store.write([bucket(start + 300, ["cpuLoad": [6]])], now: date(start + 300))
+        #expect(try await store.scalar("SELECT count(*) FROM blocks") as? Int64 == 1)
+        #expect(try await store.points("cpuLoad", range: .quarterHour, now: date(start + 300)).count == 31)
+    }
+
+    @Test func aRevisitedBlockKeepsBothPartsAndTrueExtremes() async throws {
+        let store = HistoryStore(url: temporary()), start = HistoryBlock.start(of: base) - base
+        try await store.open()
+        try await store.write([bucket(start, ["cpuLoad": [10]]), bucket(start + 10, ["cpuLoad": [20]])], now: date(start + 20))
+        try await store.flush(now: date(start + 20))
+        try await store.write([bucket(start + 10, ["cpuLoad": [40]]), bucket(start + 20, ["cpuLoad": [30]])], now: date(start + 30))
+        try await store.flush(now: date(start + 30))
+        let points = try await store.points("cpuLoad", range: .quarterHour, now: date(start + 30))
+        #expect(points.map(\.maximum) == [10, 40, 30] && points.map(\.minimum) == [10, 20, 30])
+    }
+
+    @Test func olderFilesAreConvertedWithoutLosingReadings() async throws {
+        let url = temporary()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try OlderFiles.make(at: url, version: 2, sql: """
+        INSERT INTO series VALUES (1, 'cpuLoad'), (2, 'cpuTemperature');
+        INSERT INTO samples VALUES (1, \(base), 5, 10, 90), (1, \(base + 600), 1, 2, 3), (2, \(base), 50, 51, 52);
+        INSERT INTO states VALUES (\(base), 'serious');
+        INSERT INTO apps VALUES (\(base), 0, 'Xcode', 300), (\(base), 1, 'Safari', 40);
+        INSERT INTO battery VALUES (\(base), 77, 1);
+        """)
+        let store = HistoryStore(url: url)
+        try await store.open()
+        #expect(try await store.points("cpuLoad", range: .quarterHour, now: date(610)).map(\.maximum) == [90, 3])
+        #expect(try await store.peak("cpuTemperature", from: date(0), to: date(610))?.value == 52)
+        let moment = try await store.moment(at: date(0))
+        #expect(moment?.apps.map(\.name) == ["Xcode", "Safari"] && moment?.thermalState == .serious)
+        #expect(try await store.scalar("SELECT charge FROM battery") as? Double == 77)
+        #expect(try await store.scalar("SELECT count(*) FROM sqlite_master WHERE name = 'samples'") as? Int64 == 0)
+        #expect(try await store.scalar("PRAGMA user_version") as? Int64 == 3)
     }
 
     @Test func damagedFilesAreReportedAndOnlyRebuiltOnRequest() async throws {
@@ -178,4 +238,22 @@ import Testing
     #expect(recent.samples.last?.time.uptime == now.uptime - 10)
     recent.seed([.cpuLoad: [point(5, 9)]], now: now)
     #expect(recent.samples.count == 2)
+}
+
+/// Files as earlier versions of Therm wrote them.
+enum OlderFiles {
+    static func make(at url: URL, version: Int, sql: String) throws {
+        var handle: OpaquePointer?
+        guard sqlite3_open(url.path, &handle) == SQLITE_OK else { throw HistoryError.damaged }
+        defer { sqlite3_close(handle) }
+        let battery = version == 2 ? "CREATE TABLE battery (bucket INTEGER PRIMARY KEY, charge REAL NOT NULL, external INTEGER);" : ""
+        let schema = """
+        CREATE TABLE series (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
+        CREATE TABLE samples (series INTEGER NOT NULL, bucket INTEGER NOT NULL, low REAL NOT NULL, mean REAL NOT NULL, high REAL NOT NULL, PRIMARY KEY (series, bucket)) WITHOUT ROWID;
+        CREATE TABLE states (bucket INTEGER PRIMARY KEY, thermal TEXT NOT NULL);
+        CREATE TABLE apps (bucket INTEGER NOT NULL, rank INTEGER NOT NULL, name TEXT NOT NULL, cpu REAL NOT NULL, PRIMARY KEY (bucket, rank)) WITHOUT ROWID;
+        CREATE TABLE incidents (id TEXT PRIMARY KEY, rule TEXT NOT NULL, started REAL NOT NULL, recovered REAL, peak REAL, apps TEXT NOT NULL);
+        """
+        guard sqlite3_exec(handle, schema + battery + sql + "PRAGMA user_version=\(version)", nil, nil, nil) == SQLITE_OK else { throw HistoryError.damaged }
+    }
 }

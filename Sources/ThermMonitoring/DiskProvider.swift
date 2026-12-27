@@ -39,11 +39,13 @@ public actor DiskIOProvider: MetricProvider {
     public nonisolated let id: MetricID = .diskIO
     public nonisolated let source: MetricSource = .ioKit
     private var accumulator = DiskIOAccumulator()
+    /// A driver's place in the device tree never changes, and a new device gets a new number.
+    private var ancestors: [UInt64: Set<UInt64>] = [:]
     public init() {}
-    public func resetBaseline() { accumulator.reset() }
+    public func resetBaseline() { accumulator.reset(); ancestors = [:] }
     public func read(at time: SampleTime) async throws -> MetricUpdate {
         do {
-            let counters = try Self.counters()
+            let counters = try counters()
             guard !counters.isEmpty else { return .unavailable(.diskIO, status: .unsupported, at: time, source: source) }
             guard let rates = accumulator.sample(counters, at: time.uptime) else {
                 return .unavailable(.diskIO, status: .missing, at: time, source: source)
@@ -52,7 +54,7 @@ public actor DiskIOProvider: MetricProvider {
         } catch { accumulator.reset(); throw error }
     }
 
-    private static func counters() throws -> [StorageCounters] {
+    private func counters() throws -> [StorageCounters] {
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(kIOBlockStorageDriverClass), &iterator) == KERN_SUCCESS else { throw ProviderFailure(.failed) }
         defer { IOObjectRelease(iterator) }
@@ -67,7 +69,9 @@ public actor DiskIOProvider: MetricProvider {
                   let stats = IORegistryEntryCreateCFProperty(current, kIOBlockStorageDriverStatisticsKey as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
                   let read = NativeNumbers.unsigned(stats[kIOBlockStorageDriverStatisticsBytesReadKey]),
                   let write = NativeNumbers.unsigned(stats[kIOBlockStorageDriverStatisticsBytesWrittenKey]) else { throw ProviderFailure(.failed) }
-            counters.append(.init(id: id, ancestors: try ancestorIDs(current), readBytes: read, writeBytes: write))
+            let above = try ancestors[id] ?? Self.ancestorIDs(current)
+            ancestors[id] = above
+            counters.append(.init(id: id, ancestors: above, readBytes: read, writeBytes: write))
         }
         guard IOIteratorIsValid(iterator) != 0 else { throw ProviderFailure(.failed) }
         return counters

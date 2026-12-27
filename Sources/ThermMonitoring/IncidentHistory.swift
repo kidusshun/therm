@@ -44,6 +44,6 @@ public extension HistoryStore {
 
     /// Incidents left open by a crash end at the last moment anything was recorded.
     func closeAbandonedIncidents() throws {
-        try run("UPDATE incidents SET recovered = max(started, coalesce((SELECT max(bucket) FROM samples), started)) WHERE recovered IS NULL")
+        try run("UPDATE incidents SET recovered = max(started, coalesce(?, started)) WHERE recovered IS NULL", [try newest()?.timeIntervalSince1970])
     }
 }

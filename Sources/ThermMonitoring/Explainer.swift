@@ -3,7 +3,7 @@ import Foundation
 /// Describes what the readings show, in at most two sentences. It names possible contributors, never proven causes,
 /// and never calls the Mac safe. No AI and no network: the same readings always give the same words.
 public struct Explainer: Sendable {
-    static let highLoad = 50.0, calmLoad = 35.0, sustained: TimeInterval = 30, longestGap: TimeInterval = 20
+    static let highLoad = 50.0, calmLoad = 35.0, sustained: TimeInterval = 30, longestGap = SamplingConfiguration.gap
     /// Share of one core an app needs before it is worth naming.
     static let namedShare = 20.0
 

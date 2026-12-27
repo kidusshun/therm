@@ -19,7 +19,7 @@ public struct SampleTime: Codable, Equatable, Sendable {
 public enum SamplingClass: String, Codable, Sendable {
     case fast, processes, capacity
 
-    // Normal closed-popover intervals. A coordinator supplies longer deadlines for saver mode.
+    // Used until the collector sets the deadline that goes with its current cadence.
     public var defaultMaximumAge: TimeInterval {
         switch self {
         case .fast: 6
@@ -31,6 +31,9 @@ public enum SamplingClass: String, Codable, Sendable {
 
 public enum MetricID: String, Codable, CaseIterable, Sendable {
     case cpu, processes, memory, battery, batteryHealth, network, diskIO, diskCapacity, thermalState, sensors
+
+    /// Measured as the change between two readings.
+    var isRate: Bool { [.cpu, .processes, .network, .diskIO].contains(self) }
 
     public var samplingClass: SamplingClass {
         switch self {

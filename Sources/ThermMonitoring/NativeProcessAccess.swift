@@ -68,6 +68,12 @@ public enum NativeProcessAccess {
         return value
     }
 
+    /// Nil once that process has ended, even if its number was given to another.
+    static func name(of id: NativeProcessIdentity) -> String? {
+        let name = name(id.pid)
+        return usage(id.pid)?.ri_proc_start_abstime == id.startTime ? name : nil
+    }
+
     /// The app a process belongs to, so its icon can be shown. Used at once and never stored.
     public static func appBundle(_ pid: Int32) -> String? { path(pid).flatMap(appBundle(inside:)) }
 
@@ -93,7 +99,8 @@ public enum NativeProcessAccess {
         return result == 0 ? usage : nil
     }
 
-    public static func read() throws -> NativeProcessBatch {
+    /// A name is several calls per process, so a caller that needs only a few names reads without them and uses `name(of:)`.
+    public static func read(names: Bool = true) throws -> NativeProcessBatch {
         var counters: [NativeProcessCounter] = []
         var denied = 0, disappeared = 0
         for pid in try pids() {
@@ -101,9 +108,9 @@ public enum NativeProcessAccess {
                 if errno == EPERM || errno == EACCES { denied += 1 } else { disappeared += 1 }
                 continue
             }
-            let name = name(pid)
+            let name = names ? name(pid) : ""
             // The PID can exit/reappear while its name is being read. Never join two lifetimes.
-            guard let confirmed = usage(pid), first.ri_proc_start_abstime == confirmed.ri_proc_start_abstime else {
+            guard !names || usage(pid)?.ri_proc_start_abstime == first.ri_proc_start_abstime else {
                 disappeared += 1
                 continue
             }
@@ -130,8 +137,8 @@ public final class NativeProcessSampler {
     public init() {}
     public func reset() { previous = [:]; previousTime = nil }
 
-    public func read(at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) throws -> (NativeProcessBatch, [NativeProcessUsage]) {
-        let batch = try NativeProcessAccess.read()
+    public func read(at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime, names: Bool = true) throws -> (NativeProcessBatch, [NativeProcessUsage]) {
+        let batch = try NativeProcessAccess.read(names: names)
         return (batch, sample(batch.counters, at: uptime, nanosecondsPerTick: try NativeProcessAccess.nanosecondsPerTick()))
     }
 

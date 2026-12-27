@@ -2,6 +2,25 @@
 
 Phase 6 starts at `238d69792a29c6aebdc428e94a65998a43963bc9`, after the native providers' scoped approval. It changes sampling ownership and connects the retained presentation to snapshots. The new visual design, menu-bar shell, history, explanations and alerts remain later steps.
 
+## Since 2026-12-27
+
+The timings and the one-second heartbeat described further down were replaced to cut the app's cost by about 90%.
+
+| | Closed | Window open | Saver, closed | Saver, open |
+| --- | --- | --- | --- | --- |
+| Tick, fast metrics | 10 s | 2 s | 20 s | 5 s |
+| Processes | 30 s | 6 s | 60 s | 15 s |
+| Capacity, battery health | 60 s | 60 s | 120 s | 60 s |
+
+- There is one wakeup per tick and none in between. Slower readings are multiples of the tick, so they share it. The timer lets macOS shift it by up to a tenth.
+- Ticks sit a third of the way into each interval of the clock, so every ten-second bucket of history gets exactly one closed reading.
+- Rates need two readings. After launch or sleep the second follows the first after two seconds.
+- Results are published once per round, when the last read of the round finishes. A read that hangs holds back its own round until the next tick, and no later one.
+- The menu bar keeps the ten-second pace even while a window is open, because each redraw of it costs macOS more than a whole round of readings.
+- Deadlines are still three intervals. Pauses over 25 seconds count as gaps.
+
+Ownership, epochs, slots and sleep handling are as described below.
+
 ## Timing and ownership
 
 `MonitoringCollector` owns one cancellable one-second heartbeat. Fast metrics are due every two seconds normally, every second with a popover open, or every five seconds in the explicit battery-saver profile. Processes are due every five seconds normally or ten seconds in saver mode. Startup capacity and battery health are due every 30 seconds in either profile. All elapsed calculations use monotonic uptime; wall dates remain attached to acquisitions for future history.

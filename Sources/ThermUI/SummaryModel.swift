@@ -27,9 +27,9 @@ public struct SummaryModel: Equatable, Sendable {
         public let label: String
         public let reading: Reading
     }
-    /// Fifteen seconds of the recent trend. Bars start on round times, so they never shift under the pointer.
+    /// Ten seconds of the recent trend. Bars start on round times, so they never shift under the pointer.
     public struct Bar: Equatable, Identifiable, Sendable {
-        public static let length = 15, count = 60
+        public static let length = HistoryBucket.length, count = Int(RecentHistory.span) / HistoryBucket.length
         public let id: Int
         public let apps, system, down, up, read, written: Double?
         public var date: Date { Date(timeIntervalSince1970: Double(id * Self.length)) }
@@ -159,7 +159,7 @@ public struct SummaryModel: Equatable, Sendable {
             TrendPoint(date: $0.time.date, temperature: $0.values[.cpuTemperature].map { Format.display($0, unit: unit) })
         }
         // Break the line wherever sampling paused, so sleep never looks like a slow slope.
-        for index in points.indices.dropFirst().reversed() where points[index].date.timeIntervalSince(points[index - 1].date) > 20 {
+        for index in points.indices.dropFirst().reversed() where points[index].date.timeIntervalSince(points[index - 1].date) > SamplingConfiguration.gap {
             points.insert(.init(date: points[index - 1].date.addingTimeInterval(1), temperature: nil), at: index)
         }
         trend = points
@@ -170,17 +170,12 @@ public struct SummaryModel: Equatable, Sendable {
     }
 
     static func bars(_ recent: RecentHistory) -> [Bar] {
-        guard let latest = recent.samples.last?.time.date else { return [] }
-        let slots = Dictionary(grouping: recent.samples) { Int($0.time.date.timeIntervalSince1970) / Bar.length }
-        let last = Int(latest.timeIntervalSince1970) / Bar.length
-        return (last - Bar.count + 1...last).map { index in
-            func mean(_ metric: HistoryMetric) -> Double? {
-                let values = (slots[index] ?? []).compactMap { $0.values[metric] }
-                return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
-            }
-            let load = mean(.cpuLoad), system = mean(.cpuSystem)
-            return Bar(id: index, apps: load.map { max(0, $0 - (system ?? 0)) }, system: system, down: mean(.networkReceive), up: mean(.networkTransmit),
-                       read: mean(.diskRead), written: mean(.diskWrite))
+        guard let last = recent.samples.last?.slot else { return [] }
+        let samples = Dictionary(recent.samples.map { ($0.slot, $0.values) }) { _, newest in newest }
+        return (last - Bar.count + 1...last).map { slot in
+            let values = samples[slot], system = values?[.cpuSystem]
+            return Bar(id: slot, apps: values?[.cpuLoad].map { max(0, $0 - (system ?? 0)) }, system: system, down: values?[.networkReceive], up: values?[.networkTransmit],
+                       read: values?[.diskRead], written: values?[.diskWrite])
         }
     }
 

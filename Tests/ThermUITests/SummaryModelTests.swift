@@ -52,21 +52,28 @@ import Testing
 
     @Test func pausesBreakTheTrend() {
         var recent = RecentHistory()
-        for offset in [0.0, 2, 4, 300, 302] {
+        for offset in [0.0, 10, 20, 300, 310] {
             recent.append(.init(time: .init(date: now.date.addingTimeInterval(offset), uptime: now.uptime + offset), values: [.cpuTemperature: 50]))
         }
         #expect(model(.idle, recent: recent).trend.map { $0.temperature == nil } == [false, false, false, true, false, false])
     }
 
-    @Test func recentHistoryIsBoundedAndMergesOneTick() {
+    @Test func recentHistoryIsBoundedAndAveragesTenSeconds() {
         var recent = RecentHistory()
-        for second in 0..<2_000 {
-            recent.append(.init(time: .init(date: now.date, uptime: Double(second)), values: [.cpuLoad: 1]))
-            recent.append(.init(time: .init(date: now.date, uptime: Double(second) + 0.2), values: [.memoryUsed: 2]))
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        func add(_ second: Int, _ values: [HistoryMetric: Double]) {
+            recent.append(.init(time: .init(date: start.addingTimeInterval(Double(second)), uptime: Double(second)), values: values))
         }
-        #expect(recent.samples.count <= 901)
-        #expect(recent.samples.last?.values == [.cpuLoad: 1, .memoryUsed: 2])
-        #expect(recent.samples.first!.time.uptime >= 1_099)
+        for second in stride(from: 0, to: 2_000, by: 2) { add(second, [.cpuLoad: Double(second % 10)]) }
+        #expect(recent.samples.count == 91)
+        #expect(recent.samples.first?.time.uptime == 1_090)
+        // Finished samples hold the average of 0, 2, 4, 6 and 8. The newest still holds its first reading.
+        #expect(recent.samples.dropLast().allSatisfy { $0.values == [.cpuLoad: 4] })
+        #expect(recent.samples.last?.values == [.cpuLoad: 0])
+        add(1_999, [.memoryUsed: 7])
+        #expect(recent.samples.last?.values == [.cpuLoad: 0, .memoryUsed: 7])
+        add(2_000, [.cpuLoad: 1])
+        #expect(recent.samples.dropLast().last?.values == [.cpuLoad: 4, .memoryUsed: 7])
     }
 
     @Test func barsStackAppsAndSystemOnFixedTimes() throws {
@@ -75,12 +82,12 @@ import Testing
             recent.append(.init(time: .init(date: now.date.addingTimeInterval(offset), uptime: now.uptime + offset), values: [.cpuLoad: 30, .cpuSystem: 10, .networkReceive: 500, .diskWrite: 70]))
         }
         let bars = model(.idle, recent: recent).bars
-        #expect(bars.count == 60)
+        #expect(bars.count == 90)
         let last = try #require(bars.last)
         #expect(last.apps == 20 && last.system == 10 && last.load == 30 && last.down == 500 && last.up == nil)
         #expect(last.written == 70 && last.read == nil)
         #expect(bars.first?.load == nil)
-        #expect(bars.allSatisfy { Int($0.date.timeIntervalSince1970) % 15 == 0 })
+        #expect(bars.allSatisfy { Int($0.date.timeIntervalSince1970) % 10 == 0 })
         #expect(model(.idle).bars.isEmpty)
     }
 
