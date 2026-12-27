@@ -39,22 +39,24 @@ enum Situation: String, CaseIterable {
         let gib = 1_073_741_824.0
         let kinds: [CoreKind] = Array(repeating: .efficiency, count: 4) + Array(repeating: .performance, count: 8)
         let rates = ByteRates(readBytesPerSecond: hot ? 38_400_000 : 48_000, writeBytesPerSecond: hot ? 12_100_000 : 9_000)
-        var updates: [MetricUpdate] = [
-            .cpu(reading(.init(overallPercent: load, perCorePercent: cores, systemPercent: load * 0.2, userPercent: load * 0.8,
-                               idlePercent: 100 - load, loadAverages: [3.1, 2.8, 2.4], uptimeSeconds: 270_000,
-                               coreKinds: kinds))),
-            .memory(reading(.init(totalBytes: UInt64(24 * gib), usedBytes: UInt64((hot ? 19.6 : 14.2) * gib), activeBytes: 0, inactiveBytes: 0,
-                                  wiredBytes: UInt64(2.9 * gib), compressedBytes: UInt64(1.8 * gib), cachedBytes: UInt64(5.1 * gib), appBytes: UInt64((hot ? 14.9 : 9.5) * gib),
-                                  swap: .init(totalBytes: UInt64(2 * gib), usedBytes: UInt64(0.4 * gib)), swapAvailability: .available,
-                                  pressure: .normal, pressureAvailability: .available))),
-            .battery(reading(.init(chargePercent: self == .charging ? 58 : 76, state: self == .charging ? .charging : .discharging,
+        let cpu = CPUUsage(overallPercent: load, perCorePercent: cores, systemPercent: load * 0.2, userPercent: load * 0.8,
+                           idlePercent: 100 - load, loadAverages: [3.1, 2.8, 2.4], uptimeSeconds: 270_000,
+                           coreKinds: kinds)
+        let memory = MemoryUsage(totalBytes: UInt64(24 * gib), usedBytes: UInt64((hot ? 19.6 : 14.2) * gib), activeBytes: 0, inactiveBytes: 0,
+                                 wiredBytes: UInt64(2.9 * gib), compressedBytes: UInt64(1.8 * gib), cachedBytes: UInt64(5.1 * gib), appBytes: UInt64((hot ? 14.9 : 9.5) * gib),
+                                 swap: .init(totalBytes: UInt64(2 * gib), usedBytes: UInt64(0.4 * gib)), swapAvailability: .available,
+                                 pressure: .normal, pressureAvailability: .available)
+        let battery = BatteryUsage(chargePercent: self == .charging ? 58 : 76, state: self == .charging ? .charging : .discharging,
                                    powerSource: self == .charging ? .external : .battery, temperatureCelsius: self == .charging ? 35 : 30,
                                    remainingSeconds: self == .charging ? nil : 15_600,
-                                   watts: self == .charging ? 41.2 : hot ? -38.4 : -6.3))),
+                                   watts: self == .charging ? 41.2 : hot ? -38.4 : -6.3)
+        let state: ThermalState = self == .serious ? .serious : hot ? .fair : .nominal
+        var updates: [MetricUpdate] = [
+            .cpu(reading(cpu)), .memory(reading(memory)), .battery(reading(battery)),
             .batteryHealth(reading(.init(healthPercent: 97, cycleCount: 112))),
             .network(reading(.init(interfaces: [.init(id: "en0", name: "en0", isActive: true, isLoopback: false, rates: rates, availability: .available)], combinedRates: rates, combinedAvailability: .available))),
             .diskIO(reading(rates)), .diskCapacity(reading(.init(totalBytes: UInt64(494 * gib), availableBytes: UInt64(183 * gib)))),
-            .thermalState(reading(self == .serious ? .serious : hot ? .fair : .nominal))
+            .thermalState(reading(state))
         ]
         updates.append(self == .denied ? .unavailable(.processes, status: .denied, at: now)
             : .processes(reading(.init(entries: zip(names, shares).enumerated().map {
