@@ -30,4 +30,4 @@ Blue and pink separate the two series in every graph: apps and macOS, performanc
 
 `swift run ThermGallery build/gallery` renders the panel in nine mock situations and with each graph open, in both appearances (30 images). The situations are normal, busy, serious thermal state, charging, access denied, missing temperature, long app names, empty history and stale readings. Add `--windows` for the other windows. These are offscreen renders of the production views with mock data, not screenshots of the running app.
 
-The popover is sized in code rather than with SwiftUI's preferred size. On macOS 27, a popover whose content runs under its arrow is misplaced by 13 points after such a resize, which cuts off two edges. `make acceptance` checks the placement with every graph open.
+The popover doesn't use `hasFullSizeContent`. On macOS 27 that mode can come out 26 points too small, or place the panel 13 points off, and both cut off the panel's edges. A plain backdrop colors the arrow instead. `make acceptance` compares the panel with the outline macOS really shows, with every graph open.

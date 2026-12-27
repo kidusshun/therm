@@ -39,22 +39,35 @@ import SwiftUI
 
     func wait(_ seconds: Double) async throws { try await Task.sleep(for: .seconds(seconds)) }
 
+    /// The window as macOS draws it, with its arrow, corners and clipping. An app may always photograph its own windows.
     func capture(_ window: NSWindow?, _ name: String) throws {
-        // The frame around a popover is included, so a gap or a cut edge would show.
-        guard let content = window?.contentView, case let view = window?.identifier == nil ? content.superview ?? content : content, view.bounds.width > 0, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+        typealias Photograph = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        // Swift hides this function in favor of ScreenCaptureKit, which asks for permission to record the whole screen.
+        guard let window, let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+              let image = unsafeBitCast(symbol, to: Photograph.self)(.null, 1 << 3, UInt32(window.windowNumber), 1 | 1 << 3)?.takeRetainedValue(), image.width > 1 else {
             return check(false, "\(name) has a window to capture")
         }
-        view.cacheDisplay(in: view.bounds, to: image)
-        try image.representation(using: .png, properties: [:])?.write(to: output.appending(path: "\(name).png"))
+        try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: output.appending(path: "\(name).png"))
     }
 
-    /// The panel must stay centered in its popover after a resize. A capture of the view alone would not show it cut off.
+    /// The panel must fill exactly the part of the popover that can be seen. The window is larger than that, so its size alone proves nothing.
     func checkPlacement(_ name: String) {
-        guard let view = controller.popover.contentViewController?.view, let window = view.window else { return check(false, "\(name) has a window") }
-        let place = view.convert(view.bounds, to: nil), edge = place.minX
-        let even = [place.minY, window.frame.width - place.maxX, window.frame.height - place.maxY].allSatisfy { abs($0 - edge) < 1 }
-        let inside = view.safeAreaRect.size, wanted = controller.popover.contentSize
-        check(even && abs(inside.width - wanted.width) < 1 && abs(inside.height - wanted.height) < 1, "\(name) fills its popover (\(Int(edge)), \(Int(place.minY)), \(Int(window.frame.width - place.maxX)), \(Int(window.frame.height - place.maxY)))")
+        guard let view = controller.popover.contentViewController?.view, let window = view.window, let outline = Self.outline(of: window) else {
+            return check(false, "\(name) has a visible outline to measure")
+        }
+        let panel = view.convert(view.bounds, to: nil), wanted = controller.popover.contentSize
+        // The arrow sticks out at the top, so only the other three edges have to meet.
+        let gaps = [panel.minX - outline.minX, outline.maxX - panel.maxX, panel.minY - outline.minY]
+        check(gaps.allSatisfy { abs($0) < 1 } && abs(panel.width - wanted.width) < 1 && panel.width == 330,
+              "\(name) meets the popover's edges (\(gaps.map { Int($0) }), panel \(Int(panel.width))×\(Int(panel.height)), visible \(Int(outline.width))×\(Int(outline.height)))")
+    }
+
+    /// The shape macOS cuts the popover to. There is no public way to ask, and this tool is not part of the app.
+    static func outline(of window: NSWindow) -> CGRect? {
+        let selector = NSSelectorFromString("_copyFrameMaskPathInRect:")
+        guard let frame = window.contentView?.superview, frame.responds(to: selector), let method = class_getInstanceMethod(type(of: frame), selector) else { return nil }
+        typealias Copy = @convention(c) (AnyObject, Selector, CGRect) -> Unmanaged<CGPath>?
+        return unsafeBitCast(method_getImplementation(method), to: Copy.self)(frame, selector, frame.bounds)?.takeRetainedValue().boundingBoxOfPath
     }
 
     func run() async throws {

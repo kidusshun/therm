@@ -38,7 +38,6 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         popover.behavior = .transient
-        popover.hasFullSizeContent = true
         popover.delegate = self
         refreshStatusItem()
 
@@ -120,16 +119,12 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
         synchronize()
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let room = (button.window?.screen ?? .main)?.visibleFrame.height ?? 800
-        // The popover is sized by hand. With `.preferredContentSize`, macOS 27 misplaces full-size content by its margin after every resize, which cuts off two edges.
-        let host = NSHostingController(rootView: SummaryPanel(model: model, actions: actions, room: room) { [weak self] size in
-            guard let self, size.width > 0, popover.contentSize != size else { return }
-            popover.contentSize = size
-        })
-        host.sizingOptions = []
+        let host = NSHostingController(rootView: SummaryPanel(model: model, actions: actions, room: room))
+        host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
-        popover.contentSize = host.sizeThatFits(in: .init(width: 2_000, height: room))
         if takesFocus { NSApp.activate() }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        PopoverBackdrop.place(behind: host.view)
         if takesFocus { host.view.window?.makeKey() }
     }
 
@@ -265,13 +260,27 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
     @objc private func didWake() { asleep = false; needsGapReset = true; synchronize() }
 }
 
+/// Gives the arrow the panel's color. `hasFullSizeContent` would too, but on macOS 27 it can size the popover
+/// 26 points too small or place the panel 13 points off, and either one cuts off the panel's edges.
+private final class PopoverBackdrop: NSView {
+    static func place(behind panel: NSView) {
+        guard let frame = panel.superview, !frame.subviews.contains(where: { $0 is PopoverBackdrop }) else { return }
+        let backdrop = PopoverBackdrop(frame: frame.bounds)
+        backdrop.autoresizingMask = [.width, .height]
+        backdrop.wantsLayer = true
+        frame.addSubview(backdrop, positioned: .below, relativeTo: panel)
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = NSColor(Theme.background).cgColor }
+}
+
 /// Reads the live model, so the hosting view itself never has to be replaced.
 struct SummaryPanel: View {
     @Bindable var model: AppModel
     let actions: SummaryActions
     /// Height of the screen under the menu bar.
     let room: CGFloat
-    let resized: (CGSize) -> Void
     @State private var height: CGFloat = 0
     /// Leaves space for the popover's arrow and edge.
     private var limit: CGFloat { room - 24 }
@@ -281,9 +290,6 @@ struct SummaryPanel: View {
             // Scrolls only when an open graph would push the footer off a small screen.
             Group { if height > limit { ScrollView { panel(summary) }.frame(height: limit) } else { panel(summary) } }
                 .fixedSize()
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { resized($0) }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background { Theme.background.ignoresSafeArea() }
         }
     }
 
