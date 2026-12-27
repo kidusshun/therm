@@ -51,6 +51,9 @@ public enum Format {
         return stride(from: midnight.addingTimeInterval(first * seconds), through: span.upperBound, by: seconds).map(\.self)
     }
 
+    /// For joining a sentence onto another. Only the first letter changes, so “Mac” keeps its capital.
+    static func midSentence(_ text: String) -> String { text.prefix(1).lowercased() + text.dropFirst() }
+
     public static func note(_ status: MetricAvailability) -> String? {
         switch status {
         case .available: nil

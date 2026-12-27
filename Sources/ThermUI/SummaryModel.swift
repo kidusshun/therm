@@ -1,7 +1,7 @@
 import Foundation
 import ThermMonitoring
 
-/// Everything a summary needs, already formatted. Every interface style renders this same value.
+/// Everything a summary needs, already formatted.
 public struct SummaryModel: Equatable, Sendable {
     public struct Reading: Equatable, Sendable {
         public let text: String
@@ -31,7 +31,7 @@ public struct SummaryModel: Equatable, Sendable {
     public struct Bar: Equatable, Identifiable, Sendable {
         public static let length = 15, count = 60
         public let id: Int
-        public let apps, system, down, up: Double?
+        public let apps, system, down, up, read, written: Double?
         public var date: Date { Date(timeIntervalSince1970: Double(id * Self.length)) }
         public var load: Double? { apps.map { $0 + (system ?? 0) } }
     }
@@ -52,7 +52,6 @@ public struct SummaryModel: Equatable, Sendable {
     public struct TrendPoint: Equatable, Sendable {
         public let date: Date
         public let temperature: Double?
-        public let load: Double?
     }
 
     public let unit: TemperatureUnit
@@ -71,21 +70,22 @@ public struct SummaryModel: Equatable, Sendable {
     public let batteryHealth: Reading
     public let batteryCycles: Int?
     public let batteryPower: String?
+    /// Positive while charging.
+    public let batteryWatts: Double?
     public let onPower: Bool?
     public let batteryHistory: BatteryHistory?
-    public let diskUsed: Double?
     public let byMemory: [Process]
     public let cards: [SummaryCard]
     public let fans: [Fan]
     public let processes: [Process]
     public let processNote: String?
     public let trend: [TrendPoint]
-    public let peakTemperature, peakLoad: Reading
+    public let peakTemperature: Reading
     public let explanation: String
     public let activeIncidents: [String]
 
     /// Names the headline temperature, and says why when it is missing.
-    public var temperatureCaption: String { cpuTemperature.note.map { "CPU temperature: \($0.lowercased())" } ?? "CPU hottest zone" }
+    public var temperatureCaption: String { cpuTemperature.note.map { "CPU temperature: \(Format.midSentence($0))" } ?? "CPU hottest zone" }
 
     public init(snapshot raw: MetricSnapshot, recent: RecentHistory = .init(), explanation: String,
                 activeIncidents: [String] = [], unit: TemperatureUnit = .system,
@@ -130,10 +130,10 @@ public struct SummaryModel: Equatable, Sendable {
         memoryParts = snapshot.memory.value.map(Self.parts) ?? []
         batteryHealth = reading(snapshot.batteryHealth.value?.healthPercent, snapshot.batteryHealth.availability, Format.percent)
         batteryCycles = snapshot.batteryHealth.value?.cycleCount
-        batteryPower = snapshot.battery.value?.watts.flatMap(Self.powerText)
+        batteryWatts = snapshot.battery.value?.watts
+        batteryPower = batteryWatts.flatMap(Self.powerText)
         onPower = snapshot.battery.value.flatMap { $0.powerSource == .unknown ? nil : $0.powerSource == .external }
         self.batteryHistory = batteryHistory
-        diskUsed = snapshot.diskCapacity.value.map { 1 - Double($0.availableBytes) / Double(max(1, $0.totalBytes)) }
         cards = SummaryCard.allCases.filter { !hiddenCards.contains($0) }
         fans = (snapshot.sensors.value ?? []).filter { $0.location == .fan }.enumerated().map { index, sensor in
             Fan(id: sensor.id, label: "Fan \(index + 1)",
@@ -153,21 +153,18 @@ public struct SummaryModel: Equatable, Sendable {
             Process(id: "\($0.id.pid)-\($0.id.startTime)", pid: $0.id.pid, name: $0.name, percent: $0.cpuPercent,
                     text: Format.bytes(Double($0.memoryBytes)), share: Double($0.memoryBytes) / widest)
         }
-        processNote = processes.isEmpty ? Format.note(snapshot.processes.availability).map { "App activity: \($0.lowercased())" } ?? "No busy apps right now" : nil
+        processNote = processes.isEmpty ? Format.note(snapshot.processes.availability).map { "App activity: \(Format.midSentence($0))" } ?? "No busy apps right now" : nil
 
         var points = recent.samples.map {
-            TrendPoint(date: $0.time.date, temperature: $0.values[.cpuTemperature].map { Format.display($0, unit: unit) },
-                       load: $0.values[.cpuLoad])
+            TrendPoint(date: $0.time.date, temperature: $0.values[.cpuTemperature].map { Format.display($0, unit: unit) })
         }
         // Break the line wherever sampling paused, so sleep never looks like a slow slope.
         for index in points.indices.dropFirst().reversed() where points[index].date.timeIntervalSince(points[index - 1].date) > 20 {
-            points.insert(.init(date: points[index - 1].date.addingTimeInterval(1), temperature: nil, load: nil), at: index)
+            points.insert(.init(date: points[index - 1].date.addingTimeInterval(1), temperature: nil), at: index)
         }
         trend = points
         let hottest = recent.samples.compactMap { $0.values[.cpuTemperature] }.max()
-        let busiest = recent.samples.compactMap { $0.values[.cpuLoad] }.max()
         peakTemperature = reading(hottest, .missing, degrees)
-        peakLoad = reading(busiest, .missing, Format.percent)
         self.explanation = explanation
         self.activeIncidents = activeIncidents
     }
@@ -182,7 +179,8 @@ public struct SummaryModel: Equatable, Sendable {
                 return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
             }
             let load = mean(.cpuLoad), system = mean(.cpuSystem)
-            return Bar(id: index, apps: load.map { max(0, $0 - (system ?? 0)) }, system: system, down: mean(.networkReceive), up: mean(.networkTransmit))
+            return Bar(id: index, apps: load.map { max(0, $0 - (system ?? 0)) }, system: system, down: mean(.networkReceive), up: mean(.networkTransmit),
+                       read: mean(.diskRead), written: mean(.diskWrite))
         }
     }
 

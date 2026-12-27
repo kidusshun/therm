@@ -13,7 +13,7 @@ open build/package/Therm.app
 
 Needs macOS 15 or later and Xcode. Temperatures are read on the M4 Pro; other chips show a dash for now.
 
-- [Interface](docs/INTERFACE_STYLES.md): the Quiet style, and nine others in Settings
+- [Interface](docs/INTERFACE.md): plain numbers first, with a graph behind every card
 - [What was measured, and what was not](docs/RELEASE_VALIDATION.md)
 - [Development](docs/DEVELOPMENT.md), [plan](IMPLEMENTATION_PLAN.md) and [product requirements](docs/THERM_PRD.md)
 

@@ -5,7 +5,6 @@ import ThermMonitoring
 struct WelcomeView: View {
     let app: AppModel
     let done: () -> Void
-    private var tokens: StyleTokens { app.style.tokens }
 
     private var sensorNote: String {
         let status = app.snapshot.sensors.availability
@@ -26,7 +25,7 @@ struct WelcomeView: View {
                 point("clock.arrow.circlepath", "It keeps 24 hours of history, so you can look back at a spike.")
             }
             PageSection(title: "Optional") {
-                RowStack(tokens: tokens) {
+                RowStack {
                     NotificationRow(app: app)
                     LoginRow(access: app.access)
                 }
@@ -37,17 +36,16 @@ struct WelcomeView: View {
                 Button("Show Therm", action: done).keyboardShortcut(.defaultAction).controlSize(.large)
             }
         }
-        .fontDesign(tokens.design)
         .padding(.horizontal, 30).padding(.top, 44).padding(.bottom, 26)
         .frame(width: 500)
         .fixedSize(horizontal: false, vertical: true)
-        .background(tokens.background ?? Color(nsColor: .windowBackgroundColor))
+        .background(Theme.background)
         .ignoresSafeArea()
     }
 
     private func point(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(tokens.temperature).frame(width: 20).accessibilityHidden(true)
+            Image(systemName: symbol).foregroundStyle(Theme.temperature).frame(width: 20).accessibilityHidden(true)
             Text(text).fixedSize(horizontal: false, vertical: true)
         }
     }

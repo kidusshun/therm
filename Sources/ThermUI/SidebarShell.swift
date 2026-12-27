@@ -1,11 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// The frame shared by the details and settings windows: a plain list on the left, one page on the right, both in the chosen style.
+/// The frame shared by the details and settings windows: a plain list on the left, one page on the right.
 struct SidebarShell<Item: Hashable & Identifiable, Row: View, Page: View>: View {
     let items: [Item]
     @Binding var selection: Item
-    let tokens: StyleTokens
     @ViewBuilder let row: (Item) -> Row
     @ViewBuilder let page: Page
 
@@ -18,20 +17,17 @@ struct SidebarShell<Item: Hashable & Identifiable, Row: View, Page: View>: View 
             .scrollContentBackground(.hidden)
             .padding(.top, 38)
             .frame(width: 204)
-            .background(tokens.panel)
-            Rectangle().fill(tokens.hairline).frame(width: 1)
+            .background(Theme.panel)
+            Rectangle().fill(Theme.hairline).frame(width: 1)
             page.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .fontDesign(tokens.design)
-        .environment(\.tokens, tokens)
-        .background(tokens.background ?? Color(nsColor: .windowBackgroundColor))
+        .background(Theme.background)
         .ignoresSafeArea()
     }
 }
 
 /// A titled card on a page.
 struct PageSection<Content: View>: View {
-    @Environment(\.tokens) private var tokens
     let title: String
     var note: String?
     @ViewBuilder let content: Content
@@ -39,7 +35,7 @@ struct PageSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.headline).foregroundStyle(tokens.load).accessibilityAddTraits(.isHeader)
+                Text(title).font(.headline).foregroundStyle(Theme.load).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let note { Text(note).font(.callout).foregroundStyle(.secondary) }
             }
@@ -71,14 +67,13 @@ struct FactRow: View {
 
 /// Rows separated by hairlines.
 struct RowStack<Content: View>: View {
-    let tokens: StyleTokens
     @ViewBuilder let content: Content
     var body: some View {
         VStack(spacing: 0) {
             Group(subviews: content) { rows in
                 ForEach(rows) { row in
                     row.padding(.vertical, 7)
-                    if row.id != rows.last?.id { Rectangle().fill(tokens.hairline).frame(height: 1) }
+                    if row.id != rows.last?.id { Rectangle().fill(Theme.hairline).frame(height: 1) }
                 }
             }
         }

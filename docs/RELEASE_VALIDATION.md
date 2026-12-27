@@ -1,6 +1,6 @@
 # Therm 1.0 release validation
 
-Measured 2026-12-27, with the card panel and battery history, on an Apple M4 Pro (12 cores, 24 GB), macOS 27.0.1, Xcode 27.0. Nothing here was tested on macOS 15 or on another Mac.
+Measured 2026-12-27, with the Midnight panel and battery history, on an Apple M4 Pro (12 cores, 24 GB), macOS 27.0.1, Xcode 27.0. Nothing here was tested on macOS 15 or on another Mac.
 
 ## Install and run
 
@@ -21,21 +21,22 @@ To remove Therm: turn off login startup in Settings, quit, then delete the app a
 
 | State | CPU | Target | Resident memory | Footprint |
 | --- | --- | --- | --- | --- |
-| Everything closed | 0.99% | under 2% | 51 MB | 15 MB |
-| Panel open | 3.42% | under 5% | 81 MB | 145 MB |
-| Details open | 3.31% | under 5% | 97 MB | 224 MB |
-| Closed again | 0.81% | under 2% | 96 MB | 41 MB |
+| Everything closed | 1.11% | under 2% | 51 MB | 15 MB |
+| Panel open | 2.93% | under 5% | 80 MB | 132 MB |
+| Panel with a graph open | 2.76% | under 5% | 82 MB | 207 MB |
+| Details open | 3.04% | under 5% | 104 MB | 150 MB |
+| Closed again | 0.93% | under 2% | 102 MB | 45 MB |
 
-Resident memory stays under the 150 MB target in every state. Footprint, which also counts graphics memory, does not: it reached 224 MB with details open and fell back to 41 MB once everything was closed.
+Resident memory stays under the 150 MB target in every state. Footprint, which also counts graphics memory, does not: it reached 207 MB with a graph open and fell back to 45 MB once everything was closed.
 
-The CPU share depends on which cores macOS picks. The same details window, before its last optimization, took anywhere from 3.8% to 6.9% while doing the same amount of work. `make measure` therefore also prints instructions per second, which is the number to compare between versions: 26, 110, 95 and 21 million in the four states above. The Mac was in use during the run, and the version before this one took about 1.1% while closed on the same busy Mac.
+The CPU share depends on which cores macOS picks. An earlier build of the details window took anywhere from 3.8% to 6.9% while doing the same amount of work. `make measure` therefore also prints instructions per second, which is the number to compare between versions: 28, 71, 77, 77 and 22 million in the five states above. The Mac was in use during the run.
 
 ## Checks
 
 | Check | Result |
 | --- | --- |
 | `make check` (lint, translations, package tests, mocked SMC tests, app build, artifact inspection) | Pass |
-| `make acceptance`: real menu-bar item, panel, ten styles, details, settings, history, with real sensors | Pass, 40 checks |
+| `make acceptance`: real menu-bar item, panel and its placement with every graph open, details, settings, history, with real sensors | Pass, 45 checks |
 | Packaged app: network sockets | None open while running |
 | Packaged app: network, location, fan-write and helper symbols | None |
 | Packaged app: stored fields | Readings, sensor identifiers, thermal state, app names and CPU shares, incidents, all for 24 hours. Battery charge and whether power was connected, for 30 days. No paths, arguments, window titles or destinations |

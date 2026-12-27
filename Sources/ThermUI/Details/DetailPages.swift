@@ -9,7 +9,6 @@ private struct Unavailable: View {
 
 struct CPUFacts: View {
     let cpu: MetricReading<CPUUsage>
-    let tokens: StyleTokens
 
     var body: some View {
         if let cpu = cpu.value {
@@ -17,9 +16,9 @@ struct CPUFacts: View {
                 CoreRings(cores: cpu.perCorePercent, kinds: cpu.coreKinds, size: 38)
             }
             PageSection(title: "Load") {
-                RowStack(tokens: tokens) {
-                    FactRow(title: "Apps", value: Format.percent(cpu.userPercent), fraction: cpu.userPercent / 100, color: tokens.load)
-                    FactRow(title: "macOS", value: Format.percent(cpu.systemPercent), fraction: cpu.systemPercent / 100, color: tokens.second)
+                RowStack {
+                    FactRow(title: "Apps", value: Format.percent(cpu.userPercent), fraction: cpu.userPercent / 100, color: Theme.load)
+                    FactRow(title: "macOS", value: Format.percent(cpu.systemPercent), fraction: cpu.systemPercent / 100, color: Theme.second)
                     FactRow(title: "Load average over 1, 5 and 15 minutes",
                             value: cpu.loadAverages.isEmpty ? Format.missing : cpu.loadAverages.map { $0.formatted(.number.precision(.fractionLength(1))) }.joined(separator: "   "))
                     FactRow(title: "Time since restart", value: Format.duration(cpu.uptimeSeconds))
@@ -32,7 +31,6 @@ struct CPUFacts: View {
 struct MemoryFacts: View {
     let memory: MetricReading<MemoryUsage>
     let summary: SummaryModel
-    let tokens: StyleTokens
 
     var body: some View {
         PageSection(title: "What is using it", note: memory.value.map { "\(Format.bytes(Double($0.totalBytes))) installed" }) {
@@ -43,8 +41,8 @@ struct MemoryFacts: View {
                     }
                     VStack(spacing: 7) { ForEach(summary.memoryParts) { Legend(color: color($0.id), title: Self.title($0.id), value: $0.text) } }
                 }
-                Rectangle().fill(tokens.hairline).frame(height: 1)
-                RowStack(tokens: tokens) {
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+                RowStack {
                     FactRow(title: "Cached files, freed when needed", value: Format.bytes(Double(memory.cachedBytes)))
                     FactRow(title: "Swap on disk", value: memory.swap.map { Format.bytes(Double($0.usedBytes)) } ?? Format.note(memory.swapAvailability) ?? Format.missing)
                     FactRow(title: "Memory pressure", value: pressure(memory))
@@ -53,8 +51,8 @@ struct MemoryFacts: View {
         }
         if !summary.byMemory.isEmpty {
             PageSection(title: "Apps using the most memory") {
-                RowStack(tokens: tokens) {
-                    ForEach(summary.byMemory) { FactRow(title: $0.name, value: $0.text, fraction: $0.share, color: tokens.load, icon: AppIcons.shared.icon($0)) }
+                RowStack {
+                    ForEach(summary.byMemory) { FactRow(title: $0.name, value: $0.text, fraction: $0.share, color: Theme.load, icon: AppIcons.shared.icon($0)) }
                 }
             }
         }
@@ -62,9 +60,9 @@ struct MemoryFacts: View {
 
     private func color(_ part: SummaryModel.MemoryKind) -> Color {
         switch part {
-        case .apps: tokens.load
-        case .wired: tokens.second
-        case .compressed: tokens.third
+        case .apps: Theme.load
+        case .wired: Theme.second
+        case .compressed: Theme.third
         case .free: .primary.opacity(0.2)
         }
     }
@@ -92,7 +90,6 @@ struct SensorsPage: View {
     @Bindable var details: DetailsModel
     let summary: SummaryModel
     let snapshot: MetricSnapshot
-    let tokens: StyleTokens
 
     private var unit: TemperatureUnit { summary.unit }
     private var sensors: [SensorReading] { snapshot.sensors.value ?? [] }
@@ -101,16 +98,16 @@ struct SensorsPage: View {
     var body: some View {
         if let selected {
             HistoryChart(title: Self.name(selected), now: reading(selected), key: details.sensor, scale: scale(selected),
-                         color: selected.location == .fan ? tokens.load : tokens.temperature, details: details, tokens: tokens)
+                         color: selected.location == .fan ? Theme.load : Theme.temperature, details: details)
         } else {
             HistoryChart(title: "CPU hottest zone", now: summary.cpuTemperature, key: details.sensor, scale: .temperature(unit, 20...100),
-                         color: tokens.temperature, details: details, tokens: tokens)
+                         color: Theme.temperature, details: details)
         }
-        AppsPanel(details: details, summary: summary, tokens: tokens)
-        PageSection(title: "macOS thermal state") { ThermalBadge(model: summary, prefix: "") }
+        AppsPanel(details: details, summary: summary)
+        PageSection(title: "macOS thermal state") { ThermalBadge(model: summary) }
         PageSection(title: "Sensors", note: sensors.isEmpty ? nil : "Peak, \(details.range.spoken.lowercased())") {
             if sensors.isEmpty { Unavailable(status: snapshot.sensors.availability) } else {
-                RowStack(tokens: tokens) {
+                RowStack {
                     row("CPU hottest zone", HistoryMetric.cpuTemperature.key, summary.cpuTemperature.text, .temperature(unit, 20...100))
                     ForEach(sensors) { row(Self.name($0), $0.historyKey, reading($0).text, scale($0)) }
                 }
@@ -123,7 +120,7 @@ struct SensorsPage: View {
     private func row(_ name: String, _ key: String, _ value: String, _ scale: ChartScale) -> some View {
         Button { details.sensor = key } label: {
             HStack(spacing: 12) {
-                Image(systemName: "chart.xyaxis.line").opacity(details.sensor == key ? 1 : 0).foregroundStyle(tokens.temperature).accessibilityHidden(true)
+                Image(systemName: "chart.xyaxis.line").opacity(details.sensor == key ? 1 : 0).foregroundStyle(Theme.temperature).accessibilityHidden(true)
                 Text(name).fontWeight(details.sensor == key ? .semibold : .regular)
                 Spacer(minLength: 8)
                 Text(value).frame(width: 90, alignment: .trailing)
@@ -155,22 +152,21 @@ struct SensorsPage: View {
 struct BatteryGauges: View {
     let battery: MetricReading<BatteryUsage>
     let summary: SummaryModel
-    let tokens: StyleTokens
 
     var body: some View {
         PageSection(title: "Now") {
             if battery.value != nil {
                 HStack(spacing: 24) {
-                    Ring(parts: [.init(fraction: (summary.battery.value ?? 0) / 100, color: summary.onPower == false ? tokens.second : tokens.load)], size: 116, width: 10) {
+                    Ring(parts: [.init(fraction: (summary.battery.value ?? 0) / 100, color: summary.onPower == false ? Theme.second : Theme.load)], size: 116, width: 10) {
                         RingLabel(value: summary.battery.text, name: "Charge", size: 28)
                     }
                     .spoken("Charge", summary.battery.spoken)
-                    Ring(parts: [.init(fraction: (summary.batteryHealth.value ?? 0) / 100, color: tokens.load)], size: 116, width: 10) {
+                    Ring(parts: [.init(fraction: (summary.batteryHealth.value ?? 0) / 100, color: Theme.load)], size: 116, width: 10) {
                         RingLabel(value: summary.batteryHealth.text, name: "Health", size: 28)
                     }
                     .help("How much charge the battery can hold, compared with when it was new.")
                     .spoken("Health, compared with new", summary.batteryHealth.spoken)
-                    RowStack(tokens: tokens) {
+                    RowStack {
                         FactRow(title: "Status", value: summary.batteryDetail)
                         FactRow(title: "Power", value: summary.batteryPower ?? "None in or out")
                         FactRow(title: "Temperature", value: summary.batteryTemperature.text)
@@ -184,7 +180,6 @@ struct BatteryGauges: View {
 
 struct BatteryHistoryCard: View {
     let details: DetailsModel
-    let tokens: StyleTokens
     @State private var hovered: BatteryHistory.Slot?
 
     var body: some View {
@@ -196,13 +191,13 @@ struct BatteryHistoryCard: View {
                 }
                 .equatable()
                 HStack(spacing: 18) {
-                    Legend(color: tokens.second, title: "On battery")
-                    Legend(color: tokens.load, title: "On power")
+                    Legend(color: Theme.second, title: "On battery")
+                    Legend(color: Theme.load, title: "On power")
                     Spacer()
                     if history.range == .day { Text("Click a bar to see which apps were busy.").foregroundStyle(.secondary) }
                 }
                 .font(.callout)
-                RowStack(tokens: tokens) {
+                RowStack {
                     FactRow(title: "Time on battery while recording", value: Format.duration(history.secondsOnBattery))
                     FactRow(title: "Charge used on battery", value: Self.used(history.used))
                     if let last = history.lastOnPower { FactRow(title: "Last seen on power", value: "\(Self.moment(last.date)), at \(Format.percent(last.charge))") }
@@ -227,7 +222,6 @@ struct BatteryHistoryCard: View {
 
 struct NetworkFacts: View {
     let network: MetricReading<NetworkUsage>
-    let tokens: StyleTokens
 
     /// Wi-Fi and Ethernet first. A fixed order, so rows do not jump as traffic changes.
     private var interfaces: [NetworkInterfaceUsage] {
@@ -242,7 +236,7 @@ struct NetworkFacts: View {
             if network.value == nil { Unavailable(status: network.availability) } else {
                 let active = interfaces.filter(\.isActive)
                 if active.isEmpty { Text("No active network").foregroundStyle(.secondary) } else {
-                    RowStack(tokens: tokens) {
+                    RowStack {
                         ForEach(active) { interface in
                             HStack(spacing: 12) {
                                 Text(interface.name)
@@ -264,14 +258,13 @@ struct NetworkFacts: View {
 
 struct DiskFacts: View {
     let capacity: MetricReading<DiskCapacity>
-    let tokens: StyleTokens
 
     var body: some View {
         PageSection(title: "Startup disk", note: capacity.value.map { "\(Format.bytes(Double($0.totalBytes))) in total" }) {
             if let disk = capacity.value {
                 let used = Double(disk.totalBytes) - Double(disk.availableBytes)
                 VStack(alignment: .leading, spacing: 8) {
-                    Meter(fraction: used / Double(max(1, disk.totalBytes)), color: tokens.load, height: 10)
+                    Meter(fraction: used / Double(max(1, disk.totalBytes)), color: Theme.load, height: 10)
                     HStack {
                         Text("\(Format.bytes(used)) used")
                         Spacer()
@@ -287,7 +280,6 @@ struct DiskFacts: View {
 
 struct IncidentsPage: View {
     let details: DetailsModel
-    let tokens: StyleTokens
     let openSettings: () -> Void
     private var app: AppModel { details.app }
 
@@ -300,7 +292,7 @@ struct IncidentsPage: View {
             }
         } else {
             PageSection(title: "Last 24 hours") {
-                RowStack(tokens: tokens) {
+                RowStack {
                     ForEach(app.incidents) { incident in
                         Button { Task { await details.show(incident) } } label: { row(incident) }
                             .buttonStyle(.plain).help("Show this moment on the chart")

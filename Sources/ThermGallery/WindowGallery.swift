@@ -51,15 +51,10 @@ import ThermMonitoring
         await details.show(app.incidents[0])
         await details.load()
         try await save(DetailsView(details: details) {}, .init(width: 940, height: 860), "details-pinned", output)
-        for style in InterfaceStyle.allCases {
-            app.style = style
-            try await save(DetailsView(details: details) {}, .init(width: 900, height: 640), "details-style-\(style.rawValue)", output, dark: [style == .console || style == .dial])
-        }
-        app.style = .quiet
         let route = SettingsRoute()
         for pane in SettingsPane.allCases {
             route.pane = pane
-            try await save(SettingsView(app: app, route: route), .init(width: 820, height: pane == .style ? 1_500 : 720), "settings-\(pane.rawValue)", output)
+            try await save(SettingsView(app: app, route: route), .init(width: 820, height: 720), "settings-\(pane.rawValue)", output)
         }
         try await save(WelcomeView(app: app) {}, nil, "welcome", output)
         await app.history.store.close()

@@ -53,9 +53,9 @@ import Testing
     @Test func pausesBreakTheTrend() {
         var recent = RecentHistory()
         for offset in [0.0, 2, 4, 300, 302] {
-            recent.append(.init(time: .init(date: now.date.addingTimeInterval(offset), uptime: now.uptime + offset), values: [.cpuLoad: 10]))
+            recent.append(.init(time: .init(date: now.date.addingTimeInterval(offset), uptime: now.uptime + offset), values: [.cpuTemperature: 50]))
         }
-        #expect(model(.idle, recent: recent).trend.map { $0.load == nil } == [false, false, false, true, false, false])
+        #expect(model(.idle, recent: recent).trend.map { $0.temperature == nil } == [false, false, false, true, false, false])
     }
 
     @Test func recentHistoryIsBoundedAndMergesOneTick() {
@@ -72,12 +72,13 @@ import Testing
     @Test func barsStackAppsAndSystemOnFixedTimes() throws {
         var recent = RecentHistory()
         for offset in stride(from: 0.0, through: 60, by: 5) {
-            recent.append(.init(time: .init(date: now.date.addingTimeInterval(offset), uptime: now.uptime + offset), values: [.cpuLoad: 30, .cpuSystem: 10, .networkReceive: 500]))
+            recent.append(.init(time: .init(date: now.date.addingTimeInterval(offset), uptime: now.uptime + offset), values: [.cpuLoad: 30, .cpuSystem: 10, .networkReceive: 500, .diskWrite: 70]))
         }
         let bars = model(.idle, recent: recent).bars
         #expect(bars.count == 60)
         let last = try #require(bars.last)
         #expect(last.apps == 20 && last.system == 10 && last.load == 30 && last.down == 500 && last.up == nil)
+        #expect(last.written == 70 && last.read == nil)
         #expect(bars.first?.load == nil)
         #expect(bars.allSatisfy { Int($0.date.timeIntervalSince1970) % 15 == 0 })
         #expect(model(.idle).bars.isEmpty)
@@ -93,6 +94,10 @@ import Testing
     @Test func hiddenCardsLeaveTheRestInOrder() {
         let model = SummaryModel(snapshot: MockSnapshots.make(.idle), explanation: "", hiddenCards: [.network, .cpu], at: now.uptime)
         #expect(model.cards == [.temperatures, .apps, .battery, .memory, .disk])
+    }
+
+    @Test func reasonsKeepTheCapitalInMac() {
+        #expect(Format.midSentence("Not supported on this Mac") == "not supported on this Mac")
     }
 
     @Test func formatting() {

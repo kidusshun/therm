@@ -40,11 +40,21 @@ import SwiftUI
     func wait(_ seconds: Double) async throws { try await Task.sleep(for: .seconds(seconds)) }
 
     func capture(_ window: NSWindow?, _ name: String) throws {
-        guard let view = window?.contentView, view.bounds.width > 0, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+        // The frame around a popover is included, so a gap or a cut edge would show.
+        guard let content = window?.contentView, case let view = window?.identifier == nil ? content.superview ?? content : content, view.bounds.width > 0, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             return check(false, "\(name) has a window to capture")
         }
         view.cacheDisplay(in: view.bounds, to: image)
         try image.representation(using: .png, properties: [:])?.write(to: output.appending(path: "\(name).png"))
+    }
+
+    /// The panel must stay centered in its popover after a resize. A capture of the view alone would not show it cut off.
+    func checkPlacement(_ name: String) {
+        guard let view = controller.popover.contentViewController?.view, let window = view.window else { return check(false, "\(name) has a window") }
+        let place = view.convert(view.bounds, to: nil), edge = place.minX
+        let even = [place.minY, window.frame.width - place.maxX, window.frame.height - place.maxY].allSatisfy { abs($0 - edge) < 1 }
+        let inside = view.safeAreaRect.size, wanted = controller.popover.contentSize
+        check(even && abs(inside.width - wanted.width) < 1 && abs(inside.height - wanted.height) < 1, "\(name) fills its popover (\(Int(edge)), \(Int(place.minY)), \(Int(window.frame.width - place.maxX)), \(Int(window.frame.height - place.maxY)))")
     }
 
     func run() async throws {
@@ -59,8 +69,9 @@ import SwiftUI
         if !focus { controller.popover.behavior = .applicationDefined }
         try await wait(4)
         if CommandLine.arguments.contains("--measure") { return try await measure() }
+        if CommandLine.arguments.contains("--panel") { return try await checkPanel() }
         try await checkMenuBar()
-        try await checkStyles()
+        try await checkPanel()
         try await checkHistory()
         try await checkWindows()
     }
@@ -96,23 +107,26 @@ import SwiftUI
         }
     }
 
-    private func checkStyles() async throws {
+    private func checkPanel() async throws {
         controller.showSummary()
         try await wait(2)
         check(controller.model.summary?.batteryHistory != nil, "the panel has battery history")
         check(controller.model.summary?.coreKinds.count == controller.model.summary?.cores.count, "every core has a known kind")
-        for style in InterfaceStyle.allCases {
-            controller.model.style = style
+        for card in [nil] + SummaryCard.allCases.filter({ $0 != .apps }) {
+            let name = card.map { "\($0.rawValue) graph" } ?? "plain summary"
+            controller.model.openCard = card
             try await wait(1.2)
             let window = controller.popover.contentViewController?.view.window
+            checkPlacement(name)
             if let frame = window?.frame, let screen = window?.screen?.visibleFrame {
                 let fits = frame.height <= screen.height && frame.minX >= screen.minX && frame.maxX <= screen.maxX
-                check(fits, "\(style.title) fits the screen (\(Int(frame.width))×\(Int(frame.height)))")
+                check(fits, "\(name) fits the screen (\(Int(frame.width))×\(Int(frame.height)))")
             }
-            try capture(window, "live-\(style.rawValue)")
+            try capture(window, "live-panel-\(card?.rawValue ?? "summary")")
         }
         controller.popover.performClose(nil)
         try await wait(1)
+        check(controller.model.openCard == nil, "the panel opens on the plain summary next time")
     }
 
     private func checkHistory() async throws {

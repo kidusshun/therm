@@ -21,14 +21,14 @@ struct Meter: View {
 struct Sparkline: View {
     let values: [Double?]
     let color: Color
-    var fill = true
-    var minimumSpan: Double = 10
+    /// Keeps ordinary wobble from filling the whole height.
+    private static let minimumSpan = 10.0
 
     var body: some View {
         Canvas { context, size in
             let present = values.compactMap { $0 }
             guard present.count > 1, var low = present.min(), var high = present.max() else { return }
-            if high - low < minimumSpan { let middle = (high + low) / 2; low = middle - minimumSpan / 2; high = middle + minimumSpan / 2 }
+            if high - low < Self.minimumSpan { let middle = (high + low) / 2; low = middle - Self.minimumSpan / 2; high = middle + Self.minimumSpan / 2 }
             let inset: CGFloat = 3
             let step = (size.width - inset * 2) / CGFloat(max(1, values.count - 1))
             func point(_ index: Int, _ value: Double) -> CGPoint {
@@ -41,12 +41,10 @@ struct Sparkline: View {
             }
             for run in runs where run.count > 1 {
                 var line = Path(); line.addLines(run)
-                if fill {
-                    var area = line
-                    area.addLine(to: CGPoint(x: run[run.count - 1].x, y: size.height))
-                    area.addLine(to: CGPoint(x: run[0].x, y: size.height)); area.closeSubpath()
-                    context.fill(area, with: .color(color.opacity(0.12)))
-                }
+                var area = line
+                area.addLine(to: CGPoint(x: run[run.count - 1].x, y: size.height))
+                area.addLine(to: CGPoint(x: run[0].x, y: size.height)); area.closeSubpath()
+                context.fill(area, with: .color(color.opacity(0.12)))
                 context.stroke(line, with: .color(color), style: .init(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
             }
             if let index = values.indices.last, let value = values[index] {
@@ -61,11 +59,10 @@ struct Sparkline: View {
 /// The state macOS reports. Always a symbol and a word; color only reinforces it.
 struct ThermalBadge: View {
     let model: SummaryModel
-    var prefix = "macOS thermal state: "
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: model.thermalState.symbol).foregroundStyle(model.thermalState.color)
-            Text(prefix.isEmpty ? model.thermalText : prefix + model.thermalText.lowercased())
+            Text(model.thermalText)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("macOS thermal state")
@@ -94,7 +91,7 @@ extension ThermalState? {
     }
 }
 
-/// Text buttons for the two destinations every style must reach.
+/// Text buttons for the two other windows.
 struct FooterLinks: View {
     let actions: SummaryActions
     var body: some View {
@@ -141,7 +138,7 @@ extension View {
 
 let coreShareHelp = "100% means one CPU core is fully busy, so an app can pass 100%."
 
-/// Active incidents appear in every style, whether or not notifications are allowed.
+/// Active incidents appear whether or not notifications are allowed.
 struct IncidentLines: View {
     let model: SummaryModel
     let actions: SummaryActions

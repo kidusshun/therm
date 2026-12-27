@@ -16,9 +16,6 @@ public final class AppModel {
             refreshSummary()
         }
     }
-    public var style: InterfaceStyle {
-        didSet { defaults.set(style.rawValue, forKey: "Therm_interfaceStyle") }
-    }
     /// Set once the welcome window has been closed.
     var welcomed: Bool {
         didSet { defaults.set(welcomed, forKey: "Therm_welcomed") }
@@ -44,6 +41,8 @@ public final class AppModel {
         }
     }
     var visible: Bool { !surfaces.isEmpty }
+    /// The panel card whose graph is showing. Not stored: the panel always opens on the plain summary.
+    var openCard: SummaryCard?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored var preferencesChanged: () -> Void = {}
@@ -59,7 +58,6 @@ public final class AppModel {
         let saved = defaults.data(forKey: "Therm_preferences").flatMap { try? JSONDecoder().decode(MonitoringPreferences.self, from: $0) } ?? .init()
         preferences = saved
         engine = AlertEngine(rules: saved.alertRules)
-        style = defaults.string(forKey: "Therm_interfaceStyle").flatMap(InterfaceStyle.init) ?? .standard
         welcomed = defaults.bool(forKey: "Therm_welcomed")
     }
 

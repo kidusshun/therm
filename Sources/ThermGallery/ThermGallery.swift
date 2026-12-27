@@ -3,7 +3,7 @@ import SwiftUI
 import ThermMonitoring
 @testable import ThermUI
 
-/// Mock situations each style must survive. No sensor is read here.
+/// Mock situations the panel must survive. No sensor is read here.
 enum Situation: String, CaseIterable {
     case normal, busy, serious, charging, denied, missingTemperature, longNames, emptyHistory, stale
 
@@ -100,6 +100,8 @@ enum Situation: String, CaseIterable {
                 let burst = exp(-pow((fraction - 0.62) / 0.09, 2)) + 0.5 * exp(-pow((fraction - 0.2) / 0.03, 2))
                 values[.networkReceive] = 40_000 + (hot ? max(burst, rise) : burst) * 38_000_000 * (0.9 + 0.1 * sin(Double(step))) + abs(wobble) * 60_000
                 values[.networkTransmit] = 12_000 + (hot ? rise * 12_000_000 : burst * 900_000) + (step % 41 < 3 ? 420_000 : 0)
+                values[.diskRead] = 120_000 + abs(wobble) * 900_000 + (step % 67 < 9 ? 14_000_000 : 0)
+                values[.diskWrite] = 90_000 + abs(wobble) * 500_000 + (step % 83 < 6 ? 6_000_000 : 0)
                 if self != .missingTemperature, self != .denied {
                     values[.cpuTemperature] = hot ? 49 + rise * (cpuTemperature - 49) + wobble * (1 - fraction * 0.8) : cpuTemperature + wobble * (1 - fraction) * 1.3
                 }
@@ -122,20 +124,14 @@ enum Situation: String, CaseIterable {
         AppIcons.shared.bundle = { apps[Int($0)].flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil } }
         if CommandLine.arguments.contains("--icon") { return try AppIcon.write(to: output) }
         if CommandLine.arguments.contains("--windows") { return try await WindowGallery.render(to: output) }
-        let quietOnly = CommandLine.arguments.contains("--quiet")
-        for style in quietOnly ? [.quiet] : InterfaceStyle.allCases {
-            for situation in Situation.allCases {
-                for dark in [false, true] {
-                    let name = "\(style.rawValue)-\(situation.rawValue)-\(dark ? "dark" : "light").png"
-                    try await render(SummaryView(style: style, model: situation.model()), dark: dark).write(to: output.appending(path: name))
-                }
+        var pictures: [(String, SummaryModel, SummaryCard?)] = Situation.allCases.map { ($0.rawValue, $0.model(), nil) }
+        pictures += SummaryCard.allCases.filter { $0 != .apps }.map { ("open-\($0.rawValue)", Situation.normal.model(), $0) }
+        for (name, model, card) in pictures {
+            for dark in [false, true] {
+                try await render(SummaryView(model: model, open: .constant(card)), dark: dark).write(to: output.appending(path: "panel-\(name)-\(dark ? "dark" : "light").png"))
             }
         }
-        if quietOnly { return }
-        for dark in [false, true] {
-            try await render(ContactSheet(folder: output, dark: dark), dark: dark).write(to: output.appending(path: "interface-styles-\(dark ? "dark" : "light").png"))
-        }
-        print("Rendered \(InterfaceStyle.allCases.count * Situation.allCases.count * 2) images to \(output.path)")
+        print("Rendered \(pictures.count * 2) images to \(output.path)")
     }
 
     static func render(_ view: some View, dark: Bool, size fixed: NSSize? = nil, settle: Double = 0.05) async throws -> Data {

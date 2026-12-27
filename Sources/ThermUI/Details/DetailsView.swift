@@ -7,10 +7,9 @@ struct DetailsView: View {
     @Bindable var details: DetailsModel
     let openSettings: () -> Void
     private var app: AppModel { details.app }
-    private var tokens: StyleTokens { app.style.tokens }
 
     var body: some View {
-        SidebarShell(items: DetailSection.allCases, selection: $details.section, tokens: tokens) { section in
+        SidebarShell(items: DetailSection.allCases, selection: $details.section) { section in
             HStack {
                 Label(section.title, systemImage: section.symbol)
                 Spacer(minLength: 4)
@@ -37,7 +36,7 @@ struct DetailsView: View {
                 .frame(height: 52).padding(.horizontal, 26)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if let problem = app.historyProblem { HistoryProblem(problem: problem, app: app, tokens: tokens) }
+                        if let problem = app.historyProblem { HistoryProblem(problem: problem, app: app) }
                         DetailsPage(details: details, openSettings: openSettings)
                     }
                     .padding(.horizontal, 26).padding(.top, 8).padding(.bottom, 28)
@@ -76,7 +75,6 @@ private struct DetailsPage: View {
     let details: DetailsModel
     let openSettings: () -> Void
     private var app: AppModel { details.app }
-    private var tokens: StyleTokens { app.style.tokens }
 
     var body: some View {
         if let summary = app.summary { page(summary) }
@@ -87,38 +85,38 @@ private struct DetailsPage: View {
         let unit = summary.unit
         switch details.section {
         case .cpu:
-            HistoryChart(title: "CPU load", now: summary.cpuLoad, key: HistoryMetric.cpuLoad.key, scale: .percent, color: tokens.load, details: details, tokens: tokens,
+            HistoryChart(title: "CPU load", now: summary.cpuLoad, key: HistoryMetric.cpuLoad.key, scale: .percent, color: Theme.load, details: details,
                          part: (HistoryMetric.cpuSystem.key, "macOS", "Apps"))
-            AppsPanel(details: details, summary: summary, tokens: tokens)
-            CPUFacts(cpu: snapshot.cpu, tokens: tokens)
+            AppsPanel(details: details, summary: summary)
+            CPUFacts(cpu: snapshot.cpu)
         case .memory:
-            chart("Memory used", summary.memory, .memoryUsed, .percent, tokens.load)
-            if details.pin != nil { AppsPanel(details: details, summary: summary, tokens: tokens) }
-            MemoryFacts(memory: snapshot.memory, summary: summary, tokens: tokens)
+            chart("Memory used", summary.memory, .memoryUsed, .percent, Theme.load)
+            if details.pin != nil { AppsPanel(details: details, summary: summary) }
+            MemoryFacts(memory: snapshot.memory, summary: summary)
         case .sensors:
-            SensorsPage(details: details, summary: summary, snapshot: snapshot, tokens: tokens)
+            SensorsPage(details: details, summary: summary, snapshot: snapshot)
         case .battery:
-            BatteryGauges(battery: snapshot.battery, summary: summary, tokens: tokens)
-            BatteryHistoryCard(details: details, tokens: tokens)
-            if details.pin != nil { AppsPanel(details: details, summary: summary, tokens: tokens) }
-            chart("Battery temperature, last 24 hours", summary.batteryTemperature, .batteryTemperature, .temperature(unit, 10...50), tokens.temperature, height: 120)
+            BatteryGauges(battery: snapshot.battery, summary: summary)
+            BatteryHistoryCard(details: details)
+            if details.pin != nil { AppsPanel(details: details, summary: summary) }
+            chart("Battery temperature, last 24 hours", summary.batteryTemperature, .batteryTemperature, .temperature(unit, 10...50), Theme.temperature, height: 120)
         case .network:
-            chart("Download", summary.networkDown, .networkReceive, .rate, tokens.load, height: 140)
-            chart("Upload", summary.networkUp, .networkTransmit, .rate, tokens.load, height: 140)
-            if details.pin != nil { AppsPanel(details: details, summary: summary, tokens: tokens) }
-            NetworkFacts(network: snapshot.network, tokens: tokens)
+            chart("Download", summary.networkDown, .networkReceive, .rate, Theme.load, height: 140)
+            chart("Upload", summary.networkUp, .networkTransmit, .rate, Theme.load, height: 140)
+            if details.pin != nil { AppsPanel(details: details, summary: summary) }
+            NetworkFacts(network: snapshot.network)
         case .disk:
-            DiskFacts(capacity: snapshot.diskCapacity, tokens: tokens)
-            chart("Reading", summary.diskRead, .diskRead, .rate, tokens.load, height: 140)
-            chart("Writing", summary.diskWrite, .diskWrite, .rate, tokens.load, height: 140)
-            if details.pin != nil { AppsPanel(details: details, summary: summary, tokens: tokens) }
+            DiskFacts(capacity: snapshot.diskCapacity)
+            chart("Reading", summary.diskRead, .diskRead, .rate, Theme.load, height: 140)
+            chart("Writing", summary.diskWrite, .diskWrite, .rate, Theme.load, height: 140)
+            if details.pin != nil { AppsPanel(details: details, summary: summary) }
         case .incidents:
-            IncidentsPage(details: details, tokens: tokens, openSettings: openSettings)
+            IncidentsPage(details: details, openSettings: openSettings)
         }
     }
 
     private func chart(_ title: String, _ now: SummaryModel.Reading, _ metric: HistoryMetric, _ scale: ChartScale, _ color: Color, height: CGFloat = 170) -> some View {
-        HistoryChart(title: title, now: now, key: metric.key, scale: scale, color: color, details: details, tokens: tokens, height: height)
+        HistoryChart(title: title, now: now, key: metric.key, scale: scale, color: color, details: details, height: height)
     }
 }
 
@@ -126,7 +124,6 @@ private struct DetailsPage: View {
 struct AppsPanel: View {
     let details: DetailsModel
     let summary: SummaryModel
-    let tokens: StyleTokens
 
     private struct Row: Identifiable { let id: String; let name: String; let percent: Double; let icon: NSImage }
     private var rows: [Row] {
@@ -137,7 +134,7 @@ struct AppsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.headline).foregroundStyle(tokens.load).accessibilityAddTraits(.isHeader)
+                Text(title).font(.headline).foregroundStyle(Theme.load).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if details.pin != nil {
                     Button("Back to now") { details.unpin() }.buttonStyle(QuietButton()).keyboardShortcut(.cancelAction)
@@ -156,8 +153,8 @@ struct AppsPanel: View {
                 Text(details.pin == nil ? summary.processNote ?? "No busy apps right now" : "No app activity was recorded at that moment.").foregroundStyle(.secondary)
             } else {
                 let scale = max(100, rows.map(\.percent).max() ?? 0)
-                RowStack(tokens: tokens) {
-                    ForEach(rows) { FactRow(title: $0.name, value: Format.percent($0.percent), fraction: $0.percent / scale, color: tokens.load, icon: $0.icon) }
+                RowStack {
+                    ForEach(rows) { FactRow(title: $0.name, value: Format.percent($0.percent), fraction: $0.percent / scale, color: Theme.load, icon: $0.icon) }
                 }
             }
             Text(details.pin == nil ? "Click the chart to see which apps were busy at that moment."
@@ -177,7 +174,6 @@ struct AppsPanel: View {
 struct HistoryProblem: View {
     let problem: HistoryError
     let app: AppModel
-    let tokens: StyleTokens
     @State private var confirming = false
 
     var body: some View {
@@ -190,7 +186,7 @@ struct HistoryProblem: View {
             Spacer(minLength: 8)
             Button("Start new history…") { confirming = true }
         }
-        .padding(12).background(tokens.panel, in: .rect(cornerRadius: tokens.corner))
+        .padding(12).background(Theme.panel, in: .rect(cornerRadius: Theme.corner))
         .confirmationDialog("Replace the stored history?", isPresented: $confirming) {
             Button("Replace history", role: .destructive) { Task { await app.rebuildHistory() } }
         } message: { Text("The old file is deleted and Therm starts recording again. Settings are kept.") }

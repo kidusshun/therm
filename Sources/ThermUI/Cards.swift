@@ -1,37 +1,18 @@
 import SwiftUI
 import ThermMonitoring
 
-extension EnvironmentValues {
-    @Entry var tokens = InterfaceStyle.standard.tokens
-}
-
 /// The bordered surface that every group sits on.
 struct CardSurface: ViewModifier {
-    @Environment(\.tokens) private var tokens
     var padding: CGFloat
     func body(content: Content) -> some View {
         content.padding(padding)
-            .background(tokens.panel, in: .rect(cornerRadius: tokens.corner))
-            .overlay { RoundedRectangle(cornerRadius: tokens.corner).strokeBorder(tokens.hairline, lineWidth: 1).allowsHitTesting(false) }
+            .background(Theme.panel, in: .rect(cornerRadius: Theme.corner))
+            .overlay { RoundedRectangle(cornerRadius: Theme.corner).strokeBorder(Theme.hairline, lineWidth: 1).allowsHitTesting(false) }
     }
 }
 
 extension View {
     func card(padding: CGFloat = 11) -> some View { modifier(CardSurface(padding: padding)) }
-}
-
-/// A card's name in the accent color, with one short reading opposite.
-struct CardTitle: View {
-    @Environment(\.tokens) private var tokens
-    let title: String
-    var value: String?
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).fontWeight(.medium).foregroundStyle(tokens.load).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            if let value { Text(value).monospacedDigit().lineLimit(1) }
-        }
-    }
 }
 
 /// A colored dot, a name and its value.
@@ -58,7 +39,6 @@ struct RingPart: Equatable { let fraction: Double; let color: Color }
 
 /// A gauge made of one or more parts, starting at the top.
 struct Ring<Center: View>: View {
-    @Environment(\.tokens) private var tokens
     let parts: [RingPart]
     var size: CGFloat = 78
     var width: CGFloat = 6
@@ -102,7 +82,6 @@ struct RingLabel: View {
 
 /// One small ring per core, efficiency cores in the second color.
 struct CoreRings: View {
-    @Environment(\.tokens) private var tokens
     let cores: [Double]
     let kinds: [CoreKind]
     var size: CGFloat = 17
@@ -119,7 +98,7 @@ struct CoreRings: View {
             if !kinds.isEmpty {
                 HStack(spacing: 18) {
                     ForEach([CoreKind.efficiency, .performance], id: \.self) { kind in
-                        Legend(color: kind == .efficiency ? tokens.second : tokens.load, title: kind == .efficiency ? "Efficiency" : "Performance",
+                        Legend(color: kind == .efficiency ? Theme.second : Theme.load, title: kind == .efficiency ? "Efficiency" : "Performance",
                                value: Format.percent(average(kind)))
                     }
                 }
@@ -128,7 +107,7 @@ struct CoreRings: View {
         .spoken("Load per core", cores.enumerated().map { "core \($0.offset + 1), \(Format.percent($0.element))" }.joined(separator: "; "))
     }
 
-    private func color(_ index: Int) -> Color { kinds.indices.contains(index) && kinds[index] == .efficiency ? tokens.second : tokens.load }
+    private func color(_ index: Int) -> Color { kinds.indices.contains(index) && kinds[index] == .efficiency ? Theme.second : Theme.load }
     private func average(_ kind: CoreKind) -> Double? {
         let loads = zip(cores, kinds).filter { $0.1 == kind }.map(\.0)
         return loads.isEmpty ? nil : loads.reduce(0, +) / Double(loads.count)
@@ -191,7 +170,6 @@ extension BarStrip: @MainActor Equatable {
 
 /// Charge over time: one color while on battery, another while connected, and a strip below for the time spent connected.
 struct BatteryBars: View {
-    @Environment(\.tokens) private var tokens
     let history: BatteryHistory
     var height: CGFloat = 46
     var scale = false
@@ -229,14 +207,14 @@ struct BatteryBars: View {
 
         for level in scale ? [0.0, 50, 100] : [0, 100] {
             let y = height - CGFloat(level / 100) * (height - 1) - 0.5
-            context.fill(Path(CGRect(x: lead, y: y, width: width, height: 1)), with: .color(tokens.hairline))
+            context.fill(Path(CGRect(x: lead, y: y, width: width, height: 1)), with: .color(Theme.hairline))
             if scale {
                 context.draw(Text(Format.percent(level)).font(.caption).foregroundStyle(.secondary), at: .init(x: 0, y: max(6, min(height - 6, y))), anchor: .leading)
             }
         }
         for (index, slot) in history.slots.enumerated() {
             guard let charge = slot.charge else { continue }
-            let color = slot.onPower.map { $0 ? tokens.load : tokens.second } ?? .gray
+            let color = slot.onPower.map { $0 ? Theme.load : Theme.second } ?? .gray
             let tall = max(1, CGFloat(charge / 100) * height)
             let bar = CGRect(x: lead + CGFloat(index) * step + gap / 2, y: height - tall, width: step - gap, height: tall)
             context.fill(Path(roundedRect: bar, cornerRadius: min(1, bar.width / 3)), with: .color(color.opacity(hovered == nil || hovered == slot ? 1 : 0.45)))
@@ -245,11 +223,11 @@ struct BatteryBars: View {
             let from = max(lead, x(stretch.lowerBound)), to = min(size.width, x(stretch.upperBound))
             guard to > from else { continue }
             let bar = CGRect(x: from, y: height + 4, width: max(2, to - from), height: 7)
-            context.fill(Path(roundedRect: bar, cornerRadius: min(2, bar.width / 2)), with: .color(tokens.load))
+            context.fill(Path(roundedRect: bar, cornerRadius: min(2, bar.width / 2)), with: .color(Theme.load))
             if bar.width > 16 {
                 let bolt = context.resolve(Text(Image(systemName: "bolt.fill")).font(.system(size: 9, weight: .bold)))
                 let middle = CGPoint(x: bar.midX, y: bar.midY)
-                context.draw(context.resolve(Text(Image(systemName: "bolt.fill")).font(.system(size: 13, weight: .black)).foregroundStyle(tokens.panel)), at: middle)
+                context.draw(context.resolve(Text(Image(systemName: "bolt.fill")).font(.system(size: 13, weight: .black)).foregroundStyle(Theme.panel)), at: middle)
                 context.draw(bolt, at: middle)
             }
         }

@@ -3,12 +3,11 @@ import SwiftUI
 import ThermMonitoring
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, style, incidents, history, about
+    case general, incidents, history, about
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: "General"
-        case .style: "Style"
         case .incidents: "Incidents"
         case .history: "History"
         case .about: "About"
@@ -17,7 +16,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
-        case .style: "paintpalette"
         case .incidents: "bell"
         case .history: "clock.arrow.circlepath"
         case .about: "info.circle"
@@ -33,7 +31,7 @@ struct SettingsView: View {
     @Bindable var route: SettingsRoute
 
     var body: some View {
-        SidebarShell(items: SettingsPane.allCases, selection: $route.pane, tokens: app.style.tokens) { pane in
+        SidebarShell(items: SettingsPane.allCases, selection: $route.pane) { pane in
             Label(pane.title, systemImage: pane.symbol)
         } page: {
             VStack(alignment: .leading, spacing: 0) {
@@ -43,10 +41,9 @@ struct SettingsView: View {
                     Group {
                         switch route.pane {
                         case .general: GeneralPane(app: app)
-                        case .style: StylePane(app: app)
                         case .incidents: IncidentsPane(app: app)
                         case .history: HistoryPane(app: app)
-                        case .about: AboutPane(tokens: app.style.tokens)
+                        case .about: AboutPane()
                         }
                     }
                     .padding(.horizontal, 26).padding(.top, 8).padding(.bottom, 28)
@@ -80,12 +77,11 @@ struct SettingRow<Control: View>: View {
 
 struct GeneralPane: View {
     @Bindable var app: AppModel
-    private var tokens: StyleTokens { app.style.tokens }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             PageSection(title: "Menu bar") {
-                RowStack(tokens: tokens) {
+                RowStack {
                     ForEach(MenuBarMetric.allCases, id: \.self) { metric in
                         SettingRow(title: Self.title(metric)) { Toggle("", isOn: shown(metric)).toggleStyle(.switch).controlSize(.small) }
                     }
@@ -94,21 +90,19 @@ struct GeneralPane: View {
                 Text(app.preferences.menuBarMetrics.isEmpty ? "The menu bar shows a thermometer icon." : "Shows now: \(app.menuBar().text)")
                     .font(.callout).monospacedDigit().foregroundStyle(.secondary)
             }
-            if app.style == .quiet {
-                PageSection(title: "Panel") {
-                    RowStack(tokens: tokens) {
-                        ForEach(SummaryCard.allCases, id: \.self) { card in
-                            SettingRow(title: Self.title(card)) {
-                                // One card always stays.
-                                Toggle("", isOn: shown(card)).toggleStyle(.switch).controlSize(.small)
-                                    .disabled(app.preferences.hiddenCards.count >= SummaryCard.allCases.count - 1 && !app.preferences.hiddenCards.contains(card))
-                            }
+            PageSection(title: "Panel") {
+                RowStack {
+                    ForEach(SummaryCard.allCases, id: \.self) { card in
+                        SettingRow(title: Self.title(card)) {
+                            // One card always stays.
+                            Toggle("", isOn: shown(card)).toggleStyle(.switch).controlSize(.small)
+                                .disabled(app.preferences.hiddenCards.count >= SummaryCard.allCases.count - 1 && !app.preferences.hiddenCards.contains(card))
                         }
                     }
                 }
             }
             PageSection(title: "Readings") {
-                RowStack(tokens: tokens) {
+                RowStack {
                     SettingRow(title: "Temperature") {
                         Picker("", selection: $app.preferences.temperatureUnit) {
                             Text("Follow macOS").tag(TemperatureUnit.system)
@@ -223,81 +217,16 @@ struct NotificationRow: View {
     }
 }
 
-// MARK: Style
-
-struct StylePane: View {
-    @Bindable var app: AppModel
-    /// Taken once, so ten previews do not redraw every second.
-    @State private var frozen: SummaryModel?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("The style applies to the menu-bar panel, details and settings. These previews use your Mac’s readings.").foregroundStyle(.secondary)
-            LazyVGrid(columns: [.init(.adaptive(minimum: 210), spacing: 18, alignment: .top)], alignment: .leading, spacing: 22) {
-                ForEach(InterfaceStyle.allCases) { style in
-                    if let model = frozen ?? app.summary { StyleCard(style: style, model: model, chosen: app.style == style) { app.style = style } }
-                }
-            }
-        }
-        .onAppear { frozen = app.summary }
-    }
-}
-
-private struct StyleCard: View {
-    let style: InterfaceStyle
-    let model: SummaryModel
-    let chosen: Bool
-    let choose: () -> Void
-    @Environment(\.colorScheme) private var scheme
-    @State private var preview: NSImage?
-
-    var body: some View {
-        Button(action: choose) {
-            VStack(alignment: .leading, spacing: 8) {
-                ZStack(alignment: .top) {
-                    style.tokens.background ?? Color(nsColor: .windowBackgroundColor)
-                    if let preview { Image(nsImage: preview).resizable().scaledToFit().padding(style == .field ? 0 : 6) }
-                }
-                .frame(height: 230, alignment: .top)
-                .clipShape(.rect(cornerRadius: 10))
-                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(chosen ? Color.accentColor : .primary.opacity(0.14), lineWidth: chosen ? 3 : 1) }
-                HStack(spacing: 5) {
-                    Text(style.title).fontWeight(.medium)
-                    if chosen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
-                }
-                Text(style.summary).font(.callout).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
-            }
-            .fontDesign(.default)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(style.title). \(style.summary)")
-        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
-        .task(id: scheme) { preview = Self.draw(style, model, scheme) }
-    }
-
-    /// A still picture: a live copy would bring its own buttons and keyboard shortcuts.
-    static func draw(_ style: InterfaceStyle, _ model: SummaryModel, _ scheme: ColorScheme) -> NSImage? {
-        let renderer = ImageRenderer(content: SummaryView(style: style, model: model).environment(\.colorScheme, scheme))
-        renderer.scale = 2
-        var image: NSImage?
-        NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance { image = renderer.nsImage }
-        return image
-    }
-}
-
 // MARK: Incidents
 
 struct IncidentsPane: View {
     @Bindable var app: AppModel
-    private var tokens: StyleTokens { app.style.tokens }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             PageSection(title: "Notifications") { NotificationRow(app: app) }
             PageSection(title: "Record an incident for") {
-                RowStack(tokens: tokens) { ForEach($app.preferences.alertRules) { RuleRow(rule: $0, unit: app.preferences.temperatureUnit) } }
+                RowStack { ForEach($app.preferences.alertRules) { RuleRow(rule: $0, unit: app.preferences.temperatureUnit) } }
                 Text("Time only counts while fresh readings confirm the condition. Sleep and missing readings don’t.").font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -368,9 +297,9 @@ struct HistoryPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if let problem = app.historyProblem { HistoryProblem(problem: problem, app: app, tokens: app.style.tokens) }
+            if let problem = app.historyProblem { HistoryProblem(problem: problem, app: app) }
             PageSection(title: "Stored on this Mac") {
-                RowStack(tokens: app.style.tokens) {
+                RowStack {
                     FactRow(title: "Space used", value: Format.bytes(size.map(Double.init)))
                     FactRow(title: "Readings, incidents and busy apps", value: "24 hours")
                     FactRow(title: "Battery charge and power source", value: "30 days")
@@ -393,7 +322,6 @@ struct HistoryPane: View {
 }
 
 struct AboutPane: View {
-    let tokens: StyleTokens
     private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "development build" }
 
     var body: some View {
@@ -408,7 +336,7 @@ struct AboutPane: View {
                 ScrollView {
                     Text(Self.license).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 }
-                .frame(height: 190).background(tokens.panel, in: .rect(cornerRadius: tokens.corner))
+                .frame(height: 190).background(Theme.panel, in: .rect(cornerRadius: Theme.corner))
             }
         }
     }

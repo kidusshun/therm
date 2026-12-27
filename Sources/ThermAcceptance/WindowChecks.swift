@@ -49,6 +49,8 @@ extension ThermAcceptance {
             controller.showSummary()
             try await wait(3)
             try await cost("panel open", limit: 5, surfaces: [.summary])
+            controller.model.openCard = .cpu
+            try await cost("panel with a graph open", limit: 5, surfaces: [.summary])
             controller.popover.performClose(nil)
         }
         if only != "panel" {

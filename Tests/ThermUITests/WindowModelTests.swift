@@ -148,11 +148,9 @@ import Testing
         app.preferences.alertRules[0].threshold = 65
         app.preferences.hiddenCards = [.disk]
         app.preferences.menuBarLabels = false
-        app.style = .console
         let relaunched = makeApp()
         #expect(relaunched.preferences.temperatureUnit == .fahrenheit)
         #expect(relaunched.preferences.alertRules[0].threshold == 65)
-        #expect(relaunched.style == .console)
         #expect(relaunched.preferences.hiddenCards == [.disk] && !relaunched.preferences.menuBarLabels)
         #expect(!relaunched.preferences.notificationsEnabled)
 

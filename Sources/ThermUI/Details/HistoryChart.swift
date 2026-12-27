@@ -53,7 +53,6 @@ struct HistoryChart: View {
     let scale: ChartScale
     let color: Color
     let details: DetailsModel
-    let tokens: StyleTokens
     var height: CGFloat = 170
     /// A second series that is part of the first, drawn on top of the rest in its own color.
     var part: (key: String, title: String, rest: String)?
@@ -67,19 +66,19 @@ struct HistoryChart: View {
             header
             if let data {
                 if data.points.isEmpty { empty } else {
-                    HistoryPlot(title: title, data: data, part: part.flatMap { details.charts[$0.key] }, pin: details.pin?.date, scale: scale, color: color, tokens: tokens,
+                    HistoryPlot(title: title, data: data, part: part.flatMap { details.charts[$0.key] }, pin: details.pin?.date, scale: scale, color: color,
                                 hovered: $hovered, investigate: investigate)
                         .equatable()
                         .frame(height: height)
                 }
             } else {
-                RoundedRectangle(cornerRadius: tokens.corner).fill(tokens.panel).frame(height: height)
+                RoundedRectangle(cornerRadius: Theme.corner).fill(Theme.panel).frame(height: height)
                     .accessibilityLabel("Loading history")
             }
             if scale.barred, data?.points.isEmpty == false {
                 HStack(spacing: 18) {
                     Legend(color: color, title: part?.rest ?? "Average")
-                    if let part { Legend(color: tokens.second, title: part.title) }
+                    if let part { Legend(color: Theme.second, title: part.title) }
                     Legend(color: color.opacity(0.25), title: "Highest")
                 }
                 .font(.callout)
@@ -111,7 +110,7 @@ struct HistoryChart: View {
     }
 
     private var caption: String {
-        guard let focus else { return now?.note.map { "\(title): \($0.lowercased())" } ?? title }
+        guard let focus else { return now?.note.map { "\(title): \(Format.midSentence($0))" } ?? title }
         let spread = scale.text(focus.minimum) == scale.text(focus.maximum) ? "" : ", \(scale.text(focus.minimum)) to \(scale.text(focus.maximum))"
         return "at \(Self.time(focus.date))\(spread)"
     }
@@ -121,7 +120,7 @@ struct HistoryChart: View {
             Text("Nothing recorded in this range")
             Text("The chart fills in while Therm is running.").foregroundStyle(.secondary).font(.callout)
         }
-        .frame(maxWidth: .infinity, minHeight: height).background(tokens.panel, in: .rect(cornerRadius: tokens.corner))
+        .frame(maxWidth: .infinity, minHeight: height).background(Theme.panel, in: .rect(cornerRadius: Theme.corner))
     }
 
     static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
@@ -137,7 +136,6 @@ private struct HistoryPlot: View, @MainActor Equatable {
     let pin: Date?
     let scale: ChartScale
     let color: Color
-    let tokens: StyleTokens
     @Binding var hovered: Date?
     let investigate: (Date) -> Void
 
@@ -145,7 +143,6 @@ private struct HistoryPlot: View, @MainActor Equatable {
 
     static func == (a: Self, b: Self) -> Bool {
         a.data == b.data && a.part == b.part && a.pin == b.pin && a.hovered == b.hovered && a.title == b.title && a.scale == b.scale && a.color == b.color
-            && a.tokens.background == b.tokens.background
     }
 
     var body: some View {
@@ -164,7 +161,7 @@ private struct HistoryPlot: View, @MainActor Equatable {
                             .foregroundStyle(color.opacity(0.25))
                         RectangleMark(xStart: .value("From", from), xEnd: .value("To", to), yStart: .value("Zero", 0), yEnd: .value(title, bar.average - above)).foregroundStyle(color)
                         if above > 0 {
-                            RectangleMark(xStart: .value("From", from), xEnd: .value("To", to), yStart: .value(title, bar.average - above), yEnd: .value("Average", bar.average)).foregroundStyle(tokens.second)
+                            RectangleMark(xStart: .value("From", from), xEnd: .value("To", to), yStart: .value(title, bar.average - above), yEnd: .value("Average", bar.average)).foregroundStyle(Theme.second)
                         }
                     }
                 }
@@ -184,7 +181,7 @@ private struct HistoryPlot: View, @MainActor Equatable {
             }
             if let peak = data.peak, !scale.barred {
                 PointMark(x: .value("Time", peak.date), y: .value("Peak", scale.display(peak.value)))
-                    .symbol { Circle().fill(color).stroke(tokens.background ?? Color(nsColor: .windowBackgroundColor), lineWidth: 2).frame(width: 9, height: 9) }
+                    .symbol { Circle().fill(color).stroke(Theme.background, lineWidth: 2).frame(width: 9, height: 9) }
             }
             if let pin, data.domain.contains(pin) {
                 RuleMark(x: .value("Time", pin)).foregroundStyle(Color.primary.opacity(0.7)).lineStyle(.init(lineWidth: 1.5))
@@ -195,7 +192,7 @@ private struct HistoryPlot: View, @MainActor Equatable {
         .chartXAxis { timeAxis(data) }
         .chartYAxis {
             AxisMarks(values: [limits.lowerBound, (limits.lowerBound + limits.upperBound) / 2, limits.upperBound]) { mark in
-                AxisGridLine(stroke: .init(lineWidth: 1)).foregroundStyle(tokens.hairline)
+                AxisGridLine(stroke: .init(lineWidth: 1)).foregroundStyle(Theme.hairline)
                 AxisValueLabel { Text(axisText(mark.as(Double.self) ?? 0)).monospacedDigit().frame(width: 62, alignment: .leading) }
             }
         }
@@ -234,7 +231,7 @@ private struct HistoryPlot: View, @MainActor Equatable {
         case .day: 14_400
         }
         return AxisMarks(values: Format.clockMarks(data.domain, every: spacing)) { mark in
-            AxisGridLine(stroke: .init(lineWidth: 1)).foregroundStyle(tokens.hairline)
+            AxisGridLine(stroke: .init(lineWidth: 1)).foregroundStyle(Theme.hairline)
             // A label starting this close to the end would be cut off.
             if let date = mark.as(Date.self), data.domain.upperBound.timeIntervalSince(date) > data.range.seconds / 16 {
                 AxisValueLabel(format: spacing < 3_600 ? .dateTime.hour().minute() : .dateTime.hour())

@@ -119,9 +119,15 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
         model.surfaces.insert(.summary)
         synchronize()
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let host = NSHostingController(rootView: SummaryPanel(model: model, actions: actions))
-        host.sizingOptions = .preferredContentSize
+        let room = (button.window?.screen ?? .main)?.visibleFrame.height ?? 800
+        // The popover is sized by hand. With `.preferredContentSize`, macOS 27 misplaces full-size content by its margin after every resize, which cuts off two edges.
+        let host = NSHostingController(rootView: SummaryPanel(model: model, actions: actions, room: room) { [weak self] size in
+            guard let self, size.width > 0, popover.contentSize != size else { return }
+            popover.contentSize = size
+        })
+        host.sizingOptions = []
         popover.contentViewController = host
+        popover.contentSize = host.sizeThatFits(in: .init(width: 2_000, height: room))
         if takesFocus { NSApp.activate() }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         if takesFocus { host.view.window?.makeKey() }
@@ -129,6 +135,7 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
 
     public func popoverDidClose(_ notification: Notification) {
         popover.contentViewController = nil
+        model.openCard = nil
         model.surfaces.remove(.summary)
         synchronize()
     }
@@ -253,12 +260,28 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
 
 /// Reads the live model, so the hosting view itself never has to be replaced.
 struct SummaryPanel: View {
-    let model: AppModel
+    @Bindable var model: AppModel
     let actions: SummaryActions
+    /// Height of the screen under the menu bar.
+    let room: CGFloat
+    let resized: (CGSize) -> Void
+    @State private var height: CGFloat = 0
+    /// Leaves space for the popover's arrow and edge.
+    private var limit: CGFloat { room - 24 }
+
     var body: some View {
         if let summary = model.summary {
-            SummaryView(style: model.style, model: summary, actions: actions)
-                .background { (model.style.tokens.background ?? .clear).ignoresSafeArea() }
+            // Scrolls only when an open graph would push the footer off a small screen.
+            Group { if height > limit { ScrollView { panel(summary) }.frame(height: limit) } else { panel(summary) } }
+                .fixedSize()
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { resized($0) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .background { Theme.background.ignoresSafeArea() }
         }
+    }
+
+    private func panel(_ summary: SummaryModel) -> some View {
+        SummaryView(model: summary, actions: actions, open: $model.openCard)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
     }
 }

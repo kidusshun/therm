@@ -1,7 +1,7 @@
 # Therm implementation plan for the Stats fork
 
 Created: 2026-10-26  
-Status: Steps 1–13 are implemented, and Step 14 is packaged and measured. Steps 3–6 were code-reviewed; Steps 7–14 have not been. The interface style is still to be chosen from ten. Open checks are listed in [release validation](docs/RELEASE_VALIDATION.md).  
+Status: Steps 1–13 are implemented, and Step 14 is packaged and measured. Steps 3–6 were code-reviewed; Steps 7–14 have not been. The interface was chosen on 2026-12-27. Open checks are listed in [release validation](docs/RELEASE_VALIDATION.md).  
 Specification: [Therm PRD](docs/THERM_PRD.md), copied from the agreed Therm specification on this date.  
 Fork: https://github.com/kidusshun/therm  
 Upstream baseline: `exelban/stats` at `5cf09a8cb0561ff24c28be4e5374d579d0601818` (`v3.0.23`).
@@ -133,7 +133,7 @@ Implementation: [single coordinator, lifecycle and retained-consumer migration](
 - [x] Exercise mock states for healthy readings, high load, charging, denied access, missing temperature, long process names, empty history, and stale sensors.
 - [x] Open the supported shared T3 preview for design review and record its actual attachment status. Capture screenshots and relevant navigation/keyboard interactions; distinguish design mockups from native runtime verification.
 
-Implementation: ten complete interface styles over one shared `SummaryModel`; see [interface styles](docs/INTERFACE_STYLES.md). The user reviews them after the remaining steps and picks one.
+Implementation: ten drafts over one shared `SummaryModel`, reviewed after the remaining steps. One was chosen and the other nine removed; see [interface](docs/INTERFACE.md).
 
 **Complete when:** the new visual direction covers normal and failure states and can be implemented without relying on the old Stats UI components. This step can start with mocks after Step 2; live integration depends on Steps 3–6.
 
@@ -225,4 +225,4 @@ Implementation: ten complete interface styles over one shared `SummaryModel`; se
 
 Land each numbered step as a focused change or small series, with its acceptance evidence. Steps 1–3 establish identity, scope, and hardware feasibility; Steps 4–6 establish the data layer; Steps 7–8 deliver the redesigned daily interface; Steps 9–13 complete product features; Step 14 gates the personal release. Mock-data UI design can proceed earlier as noted, but genuine processor temperature access remains a release prerequisite.
 
-All steps are implemented, with the unticked checks above still open. Quiet was chosen as the interface on 2026-12-27 and redrawn as cards, with 30 days of battery history (see [interface styles](docs/INTERFACE_STYLES.md)). Avoid optional GPU work. When updating from upstream later, merge deliberately, retain measurement fixes, and recheck that removed network/helper/control paths have not returned.
+All steps are implemented, with the unticked checks above still open. The interface was chosen on 2026-12-27, with 30 days of battery history (see [interface](docs/INTERFACE.md)). Avoid optional GPU work. When updating from upstream later, merge deliberately, retain measurement fixes, and recheck that removed network/helper/control paths have not returned.
