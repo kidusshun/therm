@@ -69,6 +69,32 @@ import Testing
         #expect(recent.samples.first!.time.uptime >= 1_099)
     }
 
+    @Test func barsStackAppsAndSystemOnFixedTimes() throws {
+        var recent = RecentHistory()
+        for offset in stride(from: 0.0, through: 60, by: 5) {
+            recent.append(.init(time: .init(date: now.date.addingTimeInterval(offset), uptime: now.uptime + offset), values: [.cpuLoad: 30, .cpuSystem: 10, .networkReceive: 500]))
+        }
+        let bars = model(.idle, recent: recent).bars
+        #expect(bars.count == 60)
+        let last = try #require(bars.last)
+        #expect(last.apps == 20 && last.system == 10 && last.load == 30 && last.down == 500 && last.up == nil)
+        #expect(bars.first?.load == nil)
+        #expect(bars.allSatisfy { Int($0.date.timeIntervalSince1970) % 15 == 0 })
+        #expect(model(.idle).bars.isEmpty)
+    }
+
+    @Test func memoryPartsFillTheRing() {
+        let parts = model(.idle).memoryParts
+        #expect(parts.map(\.id) == [.apps, .wired, .compressed, .free])
+        #expect(abs(parts.map(\.fraction).reduce(0, +) - 1) < 0.0001)
+        #expect(model(.staleData).memoryParts.isEmpty)
+    }
+
+    @Test func hiddenCardsLeaveTheRestInOrder() {
+        let model = SummaryModel(snapshot: MockSnapshots.make(.idle), explanation: "", hiddenCards: [.network, .cpu], at: now.uptime)
+        #expect(model.cards == [.temperatures, .apps, .battery, .memory, .disk])
+    }
+
     @Test func formatting() {
         #expect(Format.bytes(24 * 1_073_741_824) == "24 GB")
         #expect(Format.rate(100) == "0 KB/s")

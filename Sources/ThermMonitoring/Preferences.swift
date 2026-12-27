@@ -11,12 +11,20 @@ public enum TemperatureUnit: String, Codable, CaseIterable, Sendable {
         case .fahrenheit: true
         }
     }
+
+    /// Asking macOS is slow, so settle the answer once before converting many values.
+    public var resolved: TemperatureUnit { usesFahrenheit ? .fahrenheit : .celsius }
 }
-public enum MenuBarMetric: String, Codable, CaseIterable, Sendable { case cpuTemperature, cpuUsage, memory, network }
+public enum MenuBarMetric: String, Codable, CaseIterable, Sendable { case cpuTemperature, cpuUsage, memory, network, battery }
+/// The parts of the menu-bar panel, in the order they appear.
+public enum SummaryCard: String, Codable, CaseIterable, Sendable { case temperatures, cpu, apps, battery, memory, network, disk }
 public struct MonitoringPreferences: Codable, Equatable, Sendable {
     public var samplingProfile: SamplingProfile = .normal
     public var temperatureUnit: TemperatureUnit = .system
     public var menuBarMetrics: [MenuBarMetric] = [.cpuTemperature, .cpuUsage]
+    /// A small name above each menu-bar reading.
+    public var menuBarLabels = true
+    public var hiddenCards: Set<SummaryCard> = []
     public var notificationsEnabled = false
     public var alertRules = AlertRule.defaults
     public init() {}
@@ -27,6 +35,8 @@ public struct MonitoringPreferences: Codable, Equatable, Sendable {
         samplingProfile = (try? values.decode(SamplingProfile.self, forKey: .samplingProfile)) ?? samplingProfile
         temperatureUnit = (try? values.decode(TemperatureUnit.self, forKey: .temperatureUnit)) ?? temperatureUnit
         menuBarMetrics = (try? values.decode([MenuBarMetric].self, forKey: .menuBarMetrics)) ?? menuBarMetrics
+        menuBarLabels = (try? values.decode(Bool.self, forKey: .menuBarLabels)) ?? menuBarLabels
+        hiddenCards = (try? values.decode(Set<SummaryCard>.self, forKey: .hiddenCards)) ?? hiddenCards
         notificationsEnabled = (try? values.decode(Bool.self, forKey: .notificationsEnabled)) ?? notificationsEnabled
         let saved = (try? values.decode([AlertRule].self, forKey: .alertRules)) ?? []
         alertRules = AlertRule.defaults.map { rule in saved.first { $0.id == rule.id } ?? rule }

@@ -18,6 +18,8 @@ public struct HistoryBucket: Equatable, Sendable {
     public let start: Int
     public var series: [String: HistoryAggregate] = [:]
     public var thermalState: ThermalState?
+    /// Nil when the power source is unknown.
+    public var onPower: Bool?
     public var processes: [ProcessUsage] = []
     public init(start: Int) { self.start = start }
 }
@@ -67,6 +69,11 @@ public struct HistoryAggregator: Sendable {
             if bucket.series[key] == nil { bucket.series[key] = .init(value) } else { bucket.series[key]?.add(value) }
         }
         if let state = snapshot.thermalState.currentValue(at: time.uptime) { bucket.thermalState = state }
+        switch snapshot.battery.currentValue(at: time.uptime)?.powerSource {
+        case .external: bucket.onPower = true
+        case .battery: bucket.onPower = false
+        case .unknown, nil: break
+        }
         if let entries = snapshot.processes.currentValue(at: time.uptime)?.entries { bucket.processes = Array(entries.prefix(5)) }
         current = bucket.series.isEmpty && bucket.thermalState == nil ? nil : bucket
         return finished
@@ -82,8 +89,10 @@ public enum HistoryError: Error, Equatable, Sendable {
 /// The only owner of the database file. Never touched from the main actor.
 public actor HistoryStore {
     public static let retention: TimeInterval = 86_400
+    /// Charge and power source only.
+    public static let batteryRetention = BatteryRange.month.seconds
     public static let sizeLimit = 50 * 1_048_576
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     private final class Connection {
         let handle: OpaquePointer
@@ -152,8 +161,25 @@ public actor HistoryStore {
                 """)
             }
         }
+        if version < 2 { try transaction { try addBatteryTable() } }
         seriesIDs = [:]
         try query("SELECT key, id FROM series") { seriesIDs[Self.text($0, 0)] = sqlite3_column_int64($0, 1) }
+    }
+
+    /// Starts from the day of charge readings that version 1 already kept.
+    private func addBatteryTable() throws {
+        try execute("CREATE TABLE battery (bucket INTEGER PRIMARY KEY, charge REAL NOT NULL, external INTEGER)")
+        let length = Int64(BatteryRecord.length)
+        var charges: [(bucket: Int64, charge: Double)] = []
+        try query("""
+        SELECT bucket / ? * ?, avg(mean) FROM samples JOIN series ON series.id = samples.series WHERE key = ? GROUP BY 1 ORDER BY 1
+        """, [length, length, HistoryMetric.batteryCharge.key]) { charges.append((sqlite3_column_int64($0, 0), sqlite3_column_double($0, 1))) }
+        for (item, onPower) in zip(charges, BatteryHistory.inferPower(charges)) { try insertBattery(item.bucket, item.charge, onPower) }
+        try execute("PRAGMA user_version=2")
+    }
+
+    private func insertBattery(_ bucket: Int64, _ charge: Double, _ onPower: Bool?) throws {
+        try run("INSERT OR REPLACE INTO battery VALUES (?, ?, ?)", [bucket, charge, onPower.map { Int64($0 ? 1 : 0) }])
     }
 
     /// Replaces a damaged or unreadable file. Called only when the user asks for it.
@@ -172,7 +198,7 @@ public actor HistoryStore {
     /// Removes every measurement and incident. Preferences live elsewhere and are untouched.
     public func clear() throws {
         guard connection != nil else { return try rebuild() }
-        try transaction { for table in ["samples", "series", "states", "apps", "incidents"] { try execute("DELETE FROM \(table)") } }
+        try transaction { for table in ["samples", "series", "states", "apps", "incidents", "battery"] { try execute("DELETE FROM \(table)") } }
         seriesIDs = [:]
         try execute("PRAGMA incremental_vacuum")
     }
@@ -209,6 +235,10 @@ public actor HistoryStore {
                         """, [try seriesID(key), Int64(bucket.start), value.minimum, value.average, value.maximum])
                     }
                     if let state = bucket.thermalState { try run("INSERT OR REPLACE INTO states VALUES (?, ?)", [Int64(bucket.start), state.rawValue]) }
+                    if let charge = bucket.series[HistoryMetric.batteryCharge.key]?.average {
+                        // The newest ten seconds stand for the whole five minutes.
+                        try insertBattery(Int64(bucket.start / BatteryRecord.length * BatteryRecord.length), charge, bucket.onPower)
+                    }
                     for (rank, app) in bucket.processes.prefix(5).enumerated() {
                         try run("INSERT OR REPLACE INTO apps VALUES (?, ?, ?, ?)", [Int64(bucket.start), Int64(rank), app.name, app.cpuPercent])
                     }
@@ -226,6 +256,7 @@ public actor HistoryStore {
         let cutoff = Int64(now.timeIntervalSince1970 - Self.retention)
         try transaction {
             for table in ["samples", "states", "apps"] { try run("DELETE FROM \(table) WHERE bucket < ?", [cutoff]) }
+            try run("DELETE FROM battery WHERE bucket < ?", [Int64(now.timeIntervalSince1970 - Self.batteryRetention)])
             try run("DELETE FROM incidents WHERE coalesce(recovered, started) < ?", [Double(cutoff)])
         }
         let used = try pages("page_count") - pages("freelist_count")
@@ -261,6 +292,16 @@ public actor HistoryStore {
                                 minimum: sqlite3_column_double($0, 1), average: sqlite3_column_double($0, 2), maximum: sqlite3_column_double($0, 3)))
         }
         return points
+    }
+
+    public func battery(_ range: BatteryRange, now: Date = Date()) throws -> BatteryHistory {
+        var records: [BatteryRecord] = []
+        let end = Int64(now.timeIntervalSince1970)
+        try query("SELECT bucket, charge, external FROM battery WHERE bucket >= ? AND bucket <= ? ORDER BY bucket", [end - Int64(range.rawValue), end]) {
+            records.append(.init(date: Date(timeIntervalSince1970: Double(sqlite3_column_int64($0, 0))), charge: sqlite3_column_double($0, 1),
+                                 onPower: sqlite3_column_type($0, 2) == SQLITE_NULL ? nil : sqlite3_column_int64($0, 2) == 1))
+        }
+        return BatteryHistory(range: range, records: records, now: now)
     }
 
     public func peak(_ key: String, range: HistoryRange, now: Date = Date()) throws -> HistoryPeak? {

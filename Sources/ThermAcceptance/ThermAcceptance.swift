@@ -11,7 +11,8 @@ import SwiftUI
     let focus = CommandLine.arguments.contains("--focus")
     var failures = 0
     lazy var defaults = UserDefaults(suiteName: Self.suite)!
-    lazy var controller = ThermController(model: AppModel(defaults: defaults, historyURL: output.appending(path: "history-\(UUID().uuidString).sqlite")))
+    lazy var historyFile = output.appending(path: "history-\(UUID().uuidString).sqlite")
+    lazy var controller = ThermController(model: AppModel(defaults: defaults, historyURL: historyFile))
 
     static func main() {
         let app = NSApplication.shared
@@ -48,6 +49,10 @@ import SwiftUI
 
     func run() async throws {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        // `--history=file` starts from a copy of an existing history, to check upgrades against real data.
+        if let option = CommandLine.arguments.first(where: { $0.hasPrefix("--history=") }) {
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: String(option.dropFirst(10))), to: historyFile)
+        }
         controller.takesFocus = focus
         controller.model.welcomed = true
         controller.start()
@@ -62,9 +67,12 @@ import SwiftUI
 
     private func checkMenuBar() async throws {
         guard let button = controller.statusItem.button else { return check(false, "menu-bar item exists") }
-        print("Menu bar: \(button.title) (\(controller.model.menuBar().spoken))")
+        print("Menu bar: \(controller.model.menuBar().text) (\(controller.model.menuBar().spoken))")
         check(controller.statusItem.isVisible && button.window != nil, "one menu-bar item is on screen")
-        check(!button.title.isEmpty, "menu bar shows readings")
+        check(button.image != nil && !controller.model.menuBar().text.isEmpty, "menu bar shows named readings")
+        if let image = button.image, let data = image.tiffRepresentation, let picture = NSBitmapImageRep(data: data) {
+            try picture.representation(using: .png, properties: [:])?.write(to: output.appending(path: "live-menu-bar.png"))
+        }
         check(!controller.model.visible, "sampling starts at the closed-panel rate")
 
         for cycle in 1...3 {
@@ -90,6 +98,9 @@ import SwiftUI
 
     private func checkStyles() async throws {
         controller.showSummary()
+        try await wait(2)
+        check(controller.model.summary?.batteryHistory != nil, "the panel has battery history")
+        check(controller.model.summary?.coreKinds.count == controller.model.summary?.cores.count, "every core has a known kind")
         for style in InterfaceStyle.allCases {
             controller.model.style = style
             try await wait(1.2)

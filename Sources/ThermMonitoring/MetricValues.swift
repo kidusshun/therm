@@ -4,6 +4,8 @@ public struct CPUUsage: Codable, Equatable, Sendable {
     /// Machine-normalized 0...100, unlike process CPU which uses one core as 100%.
     public let overallPercent: Double
     public let perCorePercent: [Double]
+    /// One entry per core, or empty when macOS doesn't tell them apart.
+    public let coreKinds: [CoreKind]
     public let systemPercent: Double
     public let userPercent: Double
     public let idlePercent: Double
@@ -11,9 +13,10 @@ public struct CPUUsage: Codable, Equatable, Sendable {
     public let uptimeSeconds: TimeInterval
 
     public init(overallPercent: Double, perCorePercent: [Double], systemPercent: Double, userPercent: Double,
-                idlePercent: Double, loadAverages: [Double], uptimeSeconds: TimeInterval) {
+                idlePercent: Double, loadAverages: [Double], uptimeSeconds: TimeInterval, coreKinds: [CoreKind] = []) {
         self.overallPercent = overallPercent
         self.perCorePercent = perCorePercent
+        self.coreKinds = coreKinds.count == perCorePercent.count ? coreKinds : []
         self.systemPercent = systemPercent
         self.userPercent = userPercent
         self.idlePercent = idlePercent
@@ -28,20 +31,25 @@ public struct ProcessUsage: Codable, Equatable, Identifiable, Sendable {
     public let name: String
     /// 100% means one fully occupied CPU core. May exceed 100%.
     public let cpuPercent: Double
+    public let memoryBytes: UInt64
 
-    public init(id: Identity, name: String, cpuPercent: Double) {
+    public init(id: Identity, name: String, cpuPercent: Double, memoryBytes: UInt64 = 0) {
         self.id = id
         self.name = name
         self.cpuPercent = cpuPercent
+        self.memoryBytes = memoryBytes
     }
 }
 
 public struct ProcessSnapshot: Codable, Equatable, Sendable {
+    /// The busiest first.
     public let entries: [ProcessUsage]
+    /// The largest first. Shown live, never stored.
+    public let byMemory: [ProcessUsage]
     public let deniedCount: Int
     public let disappearedCount: Int
-    public init(entries: [ProcessUsage], deniedCount: Int, disappearedCount: Int) {
-        self.entries = entries; self.deniedCount = deniedCount; self.disappearedCount = disappearedCount
+    public init(entries: [ProcessUsage], byMemory: [ProcessUsage] = [], deniedCount: Int, disappearedCount: Int) {
+        self.entries = entries; self.byMemory = byMemory; self.deniedCount = deniedCount; self.disappearedCount = disappearedCount
     }
 }
 
@@ -84,10 +92,13 @@ public struct BatteryUsage: Codable, Equatable, Sendable {
     public let powerSource: PowerSource
     public let temperatureCelsius: Double?
     public let remainingSeconds: TimeInterval?
+    /// Power flowing into the battery. Negative while it drains.
+    public let watts: Double?
     public init(chargePercent: Double, state: BatteryState, powerSource: PowerSource, temperatureCelsius: Double?,
-                remainingSeconds: TimeInterval?) {
+                remainingSeconds: TimeInterval?, watts: Double? = nil) {
         self.chargePercent = chargePercent; self.state = state; self.powerSource = powerSource
         self.temperatureCelsius = temperatureCelsius; self.remainingSeconds = remainingSeconds
+        self.watts = watts
     }
 }
 public struct BatteryHealth: Codable, Equatable, Sendable {

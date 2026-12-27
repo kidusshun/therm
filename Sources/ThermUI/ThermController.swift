@@ -19,6 +19,7 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
     private var updates: Task<Void, Never>?
     private var lifecycle: Task<Void, Never>?
     private var lifecycleRevision: UInt = 0
+    private var shownItems: [AppModel.MenuBarItem]?, shownLabels = false
     private var started = false, asleep = false, needsGapReset = false
 
     public init(model: AppModel, providers: [any MetricProvider] = NativeProviders.make()) {
@@ -49,14 +50,18 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
 
         updates = Task { [weak self, store] in
             await self?.model.openHistory()
-            for await snapshot in await store.updates() {
+            var applied: MetricSnapshot?
+            for await _ in await store.updates() {
+                // Ten providers finish at slightly different moments. Waiting for the last of them means one redraw per round, not one per provider.
+                try? await Task.sleep(for: .milliseconds(250))
+                let snapshot = await store.current(at: ProcessInfo.processInfo.systemUptime)
                 guard let self, !Task.isCancelled else { return }
+                guard snapshot.updates != applied?.updates else { continue }
+                applied = snapshot
                 let events = model.apply(snapshot)
                 refreshStatusItem()
                 await model.handle(events)
                 await model.history.record(snapshot, at: .now)
-                // Ten providers finish at slightly different moments. The stream keeps only the newest, so one pause folds them together.
-                try? await Task.sleep(for: .milliseconds(250))
             }
         }
         synchronize()
@@ -76,15 +81,16 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
 
     private func refreshStatusItem() {
         guard let button = statusItem.button else { return }
-        let title = model.menuBar()
-        if button.title != title.text {
-            button.title = title.text
-            button.setAccessibilityLabel("Therm")
-            button.setAccessibilityValue(title.spoken)
-            button.toolTip = title.spoken
-        }
-        let symbol = title.text.isEmpty ? NSImage(systemSymbolName: "thermometer.medium", accessibilityDescription: "Therm") : nil
-        if (button.image == nil) != (symbol == nil) { button.image = symbol }
+        let items = model.menuBarItems(), labels = model.preferences.menuBarLabels
+        guard items != shownItems || labels != shownLabels else { return }
+        (shownItems, shownLabels) = (items, labels)
+        button.title = labels ? "" : model.menuBar().text
+        button.image = items.isEmpty ? NSImage(systemSymbolName: "thermometer.medium", accessibilityDescription: "Therm") : labels ? MenuBarImage.draw(items) : nil
+        button.imagePosition = button.image == nil ? .noImage : .imageOnly
+        let spoken = items.map(\.spoken).joined(separator: ", ")
+        button.setAccessibilityLabel("Therm")
+        button.setAccessibilityValue(spoken)
+        button.toolTip = items.isEmpty ? "Therm" : spoken
     }
 
     @objc private func statusItemClicked() {

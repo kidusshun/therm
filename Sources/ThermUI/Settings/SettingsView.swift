@@ -83,15 +83,29 @@ struct GeneralPane: View {
     private var tokens: StyleTokens { app.style.tokens }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 14) {
             PageSection(title: "Menu bar") {
                 RowStack(tokens: tokens) {
                     ForEach(MenuBarMetric.allCases, id: \.self) { metric in
                         SettingRow(title: Self.title(metric)) { Toggle("", isOn: shown(metric)).toggleStyle(.switch).controlSize(.small) }
                     }
+                    SettingRow(title: "Names above the readings") { Toggle("", isOn: $app.preferences.menuBarLabels).toggleStyle(.switch).controlSize(.small) }
                 }
                 Text(app.preferences.menuBarMetrics.isEmpty ? "The menu bar shows a thermometer icon." : "Shows now: \(app.menuBar().text)")
                     .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+            }
+            if app.style == .quiet {
+                PageSection(title: "Panel") {
+                    RowStack(tokens: tokens) {
+                        ForEach(SummaryCard.allCases, id: \.self) { card in
+                            SettingRow(title: Self.title(card)) {
+                                // One card always stays.
+                                Toggle("", isOn: shown(card)).toggleStyle(.switch).controlSize(.small)
+                                    .disabled(app.preferences.hiddenCards.count >= SummaryCard.allCases.count - 1 && !app.preferences.hiddenCards.contains(card))
+                            }
+                        }
+                    }
+                }
             }
             PageSection(title: "Readings") {
                 RowStack(tokens: tokens) {
@@ -120,7 +134,25 @@ struct GeneralPane: View {
         case .cpuUsage: "CPU load"
         case .memory: "Memory used"
         case .network: "Download speed"
+        case .battery: "Battery charge"
         }
+    }
+
+    static func title(_ card: SummaryCard) -> String {
+        switch card {
+        case .temperatures: "Temperatures and fans"
+        case .cpu: "CPU"
+        case .apps: "Busiest apps"
+        case .battery: "Battery"
+        case .memory: "Memory"
+        case .network: "Network"
+        case .disk: "Startup disk"
+        }
+    }
+
+    private func shown(_ card: SummaryCard) -> Binding<Bool> {
+        Binding(get: { !app.preferences.hiddenCards.contains(card) },
+                set: { on in if on { app.preferences.hiddenCards.remove(card) } else { app.preferences.hiddenCards.insert(card) } })
     }
 
     /// Keeps one fixed order, so turning a reading off and on again never shuffles the menu bar.
@@ -262,7 +294,7 @@ struct IncidentsPane: View {
     private var tokens: StyleTokens { app.style.tokens }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 14) {
             PageSection(title: "Notifications") { NotificationRow(app: app) }
             PageSection(title: "Record an incident for") {
                 RowStack(tokens: tokens) { ForEach($app.preferences.alertRules) { RuleRow(rule: $0, unit: app.preferences.temperatureUnit) } }
@@ -340,10 +372,13 @@ struct HistoryPane: View {
             PageSection(title: "Stored on this Mac") {
                 RowStack(tokens: app.style.tokens) {
                     FactRow(title: "Space used", value: Format.bytes(size.map(Double.init)))
-                    FactRow(title: "Kept for", value: "24 hours, up to 50 MB")
+                    FactRow(title: "Readings, incidents and busy apps", value: "24 hours")
+                    FactRow(title: "Battery charge and power source", value: "30 days")
+                    FactRow(title: "Size limit", value: "50 MB")
                 }
             }
-            Text("Therm stores readings, incidents, and the names and CPU shares of the five busiest apps. It never stores window titles, file paths, or where your network traffic goes, and nothing leaves your Mac.")
+            Text("Therm stores readings, incidents, and the names and CPU shares of the five busiest apps."
+                + " It never stores window titles, file paths, or where your network traffic goes, and nothing leaves your Mac.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button("Clear history…") { confirming = true }
         }

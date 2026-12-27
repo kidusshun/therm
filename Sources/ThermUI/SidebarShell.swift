@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The frame shared by the details and settings windows: a plain list on the left, one page on the right, both in the chosen style.
@@ -22,26 +23,30 @@ struct SidebarShell<Item: Hashable & Identifiable, Row: View, Page: View>: View 
             page.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .fontDesign(tokens.design)
+        .environment(\.tokens, tokens)
         .background(tokens.background ?? Color(nsColor: .windowBackgroundColor))
         .ignoresSafeArea()
     }
 }
 
-/// A titled group on a page.
+/// A titled card on a page.
 struct PageSection<Content: View>: View {
+    @Environment(\.tokens) private var tokens
     let title: String
     var note: String?
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(title).font(.headline).foregroundStyle(tokens.load).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let note { Text(note).font(.callout).foregroundStyle(.secondary) }
             }
             content
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(padding: 14)
     }
 }
 
@@ -51,8 +56,10 @@ struct FactRow: View {
     let value: String
     var fraction: Double?
     var color = Color.primary
+    var icon: NSImage?
     var body: some View {
         HStack(spacing: 12) {
+            if let icon { AppIcon(image: icon) }
             Text(title).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 8)
             if let fraction { Meter(fraction: fraction, color: color).frame(width: 150) }

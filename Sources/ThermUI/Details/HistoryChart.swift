@@ -23,6 +23,9 @@ enum ChartScale: Equatable {
         }
     }
 
+    /// Amounts are bars that grow from zero. Temperatures and fan speeds stay lines, because their distance from zero means little.
+    var barred: Bool { self == .percent || self == .rate }
+
     /// Axis limits in the stored unit, stretched only when a reading would fall outside them.
     func limits(_ highest: Double?, _ lowest: Double?) -> ClosedRange<Double> {
         switch self {
@@ -52,6 +55,8 @@ struct HistoryChart: View {
     let details: DetailsModel
     let tokens: StyleTokens
     var height: CGFloat = 170
+    /// A second series that is part of the first, drawn on top of the rest in its own color.
+    var part: (key: String, title: String, rest: String)?
     @State private var hovered: Date?
 
     private var data: ChartData? { details.charts[key] }
@@ -61,12 +66,26 @@ struct HistoryChart: View {
         VStack(alignment: .leading, spacing: 8) {
             header
             if let data {
-                if data.points.isEmpty { empty } else { chart(data) }
+                if data.points.isEmpty { empty } else {
+                    HistoryPlot(title: title, data: data, part: part.flatMap { details.charts[$0.key] }, pin: details.pin?.date, scale: scale, color: color, tokens: tokens,
+                                hovered: $hovered, investigate: investigate)
+                        .equatable()
+                        .frame(height: height)
+                }
             } else {
                 RoundedRectangle(cornerRadius: tokens.corner).fill(tokens.panel).frame(height: height)
                     .accessibilityLabel("Loading history")
             }
+            if scale.barred, data?.points.isEmpty == false {
+                HStack(spacing: 18) {
+                    Legend(color: color, title: part?.rest ?? "Average")
+                    if let part { Legend(color: tokens.second, title: part.title) }
+                    Legend(color: color.opacity(0.25), title: "Highest")
+                }
+                .font(.callout)
+            }
         }
+        .card(padding: 14)
     }
 
     // MARK: Numbers
@@ -107,13 +126,50 @@ struct HistoryChart: View {
 
     static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
-    // MARK: Drawing
+    private func investigate(_ date: Date) { Task { await details.investigate(key, at: date) } }
+}
 
-    private func chart(_ data: ChartData) -> some View {
+/// The drawing alone, apart from the live number above it, so it is redrawn only when the history changes.
+private struct HistoryPlot: View, @MainActor Equatable {
+    let title: String
+    let data: ChartData
+    let part: ChartData?
+    let pin: Date?
+    let scale: ChartScale
+    let color: Color
+    let tokens: StyleTokens
+    @Binding var hovered: Date?
+    let investigate: (Date) -> Void
+
+    private var focus: HistoryPoint? { hovered.flatMap(data.point) }
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.data == b.data && a.part == b.part && a.pin == b.pin && a.hovered == b.hovered && a.title == b.title && a.scale == b.scale && a.color == b.color
+            && a.tokens.background == b.tokens.background
+    }
+
+    var body: some View {
         let stored = scale.limits(data.points.map(\.maximum).max(), data.low)
         let limits = scale.display(stored.lowerBound)...scale.display(stored.upperBound)
+        let ceiling = scale.display(stored.upperBound)
         return Chart {
-            ForEach(Array(data.runs.enumerated()), id: \.offset) { index, run in
+            if scale.barred {
+                let parts = Dictionary((part?.bars ?? []).map { ($0.start, $0.average) }, uniquingKeysWith: { first, _ in first })
+                ForEach(data.bars) { bar in
+                    let pad = bar.length * 0.12
+                    let (from, to) = (max(data.domain.lowerBound, bar.start.addingTimeInterval(pad)), min(data.domain.upperBound, bar.end.addingTimeInterval(-pad)))
+                    if from < to {
+                        let above = min(bar.average, parts[bar.start] ?? 0)
+                        RectangleMark(xStart: .value("From", from), xEnd: .value("To", to), yStart: .value("Average", bar.average), yEnd: .value("Highest", min(ceiling, bar.maximum)))
+                            .foregroundStyle(color.opacity(0.25))
+                        RectangleMark(xStart: .value("From", from), xEnd: .value("To", to), yStart: .value("Zero", 0), yEnd: .value(title, bar.average - above)).foregroundStyle(color)
+                        if above > 0 {
+                            RectangleMark(xStart: .value("From", from), xEnd: .value("To", to), yStart: .value(title, bar.average - above), yEnd: .value("Average", bar.average)).foregroundStyle(tokens.second)
+                        }
+                    }
+                }
+            }
+            ForEach(Array((scale.barred ? [] : data.runs).enumerated()), id: \.offset) { index, run in
                 if run.count == 1, let point = run.first {
                     PointMark(x: .value("Time", point.date), y: .value(title, scale.display(point.average))).foregroundStyle(color).symbolSize(16)
                 } else {
@@ -126,12 +182,12 @@ struct HistoryChart: View {
                     }
                 }
             }
-            if let peak = data.peak {
+            if let peak = data.peak, !scale.barred {
                 PointMark(x: .value("Time", peak.date), y: .value("Peak", scale.display(peak.value)))
                     .symbol { Circle().fill(color).stroke(tokens.background ?? Color(nsColor: .windowBackgroundColor), lineWidth: 2).frame(width: 9, height: 9) }
             }
-            if let pin = details.pin, data.domain.contains(pin.date) {
-                RuleMark(x: .value("Time", pin.date)).foregroundStyle(Color.primary.opacity(0.7)).lineStyle(.init(lineWidth: 1.5))
+            if let pin, data.domain.contains(pin) {
+                RuleMark(x: .value("Time", pin)).foregroundStyle(Color.primary.opacity(0.7)).lineStyle(.init(lineWidth: 1.5))
             }
             if let focus { RuleMark(x: .value("Time", focus.date)).foregroundStyle(Color.primary.opacity(0.3)).lineStyle(.init(lineWidth: 1)) }
         }
@@ -154,7 +210,6 @@ struct HistoryChart: View {
                     }
             }
         }
-        .frame(height: height)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title) history")
         .accessibilityValue(spoken(data))
@@ -189,10 +244,8 @@ struct HistoryChart: View {
 
     private func spoken(_ data: ChartData) -> String {
         guard let peak = data.peak else { return "No history" }
-        return "\(data.range.spoken): lowest \(scale.text(data.low)), average \(scale.text(data.average)), peak \(scale.text(peak.value)) at \(Self.time(peak.date))"
+        return "\(data.range.spoken): lowest \(scale.text(data.low)), average \(scale.text(data.average)), peak \(scale.text(peak.value)) at \(HistoryChart.time(peak.date))"
     }
-
-    private func investigate(_ date: Date) { Task { await details.investigate(key, at: date) } }
 }
 
 extension HistoryRange {

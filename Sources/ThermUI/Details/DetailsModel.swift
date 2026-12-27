@@ -24,6 +24,16 @@ struct ChartData: Equatable, Sendable {
         return runs
     }
 
+    /// Wider bars than the stored points, so each one stays readable.
+    var bars: [ChartBar] {
+        let length = range.bar
+        return Dictionary(grouping: points) { Int($0.date.timeIntervalSince1970 / length) }.map { index, group in
+            ChartBar(start: Date(timeIntervalSince1970: Double(index) * length), length: length,
+                     average: group.map(\.average).reduce(0, +) / Double(group.count), maximum: group.map(\.maximum).max() ?? 0)
+        }
+        .sorted { $0.start < $1.start }
+    }
+
     /// The point under the pointer, or nothing inside a gap.
     func point(near date: Date) -> HistoryPoint? {
         points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
@@ -31,16 +41,31 @@ struct ChartData: Equatable, Sendable {
     }
 }
 
+extension HistoryRange {
+    /// Seconds covered by one bar: about ninety across a chart, and never less than a stored point.
+    var bar: TimeInterval { max(Double(step), seconds / 90) }
+}
+
+struct ChartBar: Equatable, Identifiable, Sendable {
+    let start: Date
+    let length: TimeInterval
+    let average, maximum: Double
+    var id: Date { start }
+    var end: Date { start.addingTimeInterval(length) }
+}
+
 /// What the details window shows, and the history it has read.
 @MainActor @Observable
 final class DetailsModel {
-    struct Query: Hashable { let section: DetailSection; let range: HistoryRange; let sensor: String; let revision: Int }
+    struct Query: Hashable { let section: DetailSection; let range: HistoryRange; let sensor: String; let battery: BatteryRange; let revision: Int }
     /// A moment the user chose to look into. It stays while they move between sections.
     struct Pin: Equatable { let date: Date; let moment: HistoryMoment? }
 
     let app: AppModel
     var section: DetailSection = .cpu
     var range: HistoryRange = .hour
+    var batteryRange: BatteryRange = .day
+    private(set) var battery: BatteryHistory?
     /// The series charted under Temperatures.
     var sensor = HistoryMetric.cpuTemperature.key
     private(set) var charts: [String: ChartData] = [:]
@@ -49,45 +74,50 @@ final class DetailsModel {
 
     init(app: AppModel) { self.app = app }
 
-    var query: Query { .init(section: section, range: range, sensor: sensor, revision: app.historyRevision) }
+    var query: Query { .init(section: section, range: range, sensor: sensor, battery: batteryRange, revision: app.historyRevision) }
+
+    /// Battery has ranges of its own. Its temperature is kept for a day, like every other reading.
+    private var shownRange: HistoryRange { section == .battery ? .day : range }
 
     private var keys: [String] {
         switch section {
-        case .cpu: [HistoryMetric.cpuLoad.key]
+        case .cpu: [HistoryMetric.cpuLoad.key, HistoryMetric.cpuSystem.key]
         case .memory: [HistoryMetric.memoryUsed.key]
         case .sensors: [sensor]
-        case .battery: [HistoryMetric.batteryCharge.key, HistoryMetric.batteryTemperature.key]
+        case .battery: [HistoryMetric.batteryTemperature.key]
         case .network: [HistoryMetric.networkReceive.key, HistoryMetric.networkTransmit.key]
         case .disk: [HistoryMetric.diskRead.key, HistoryMetric.diskWrite.key]
         case .incidents: []
         }
     }
 
-    /// Runs until the section, range or window changes. A new point appears at most once per step, so reading faster is wasted.
+    /// Runs until the section, range or window changes. A bar needs its whole length to fill, so reading at every stored point is wasted, but no chart falls more than its step or a minute behind.
     func follow() async {
         while !Task.isCancelled {
             await load()
-            try? await Task.sleep(for: .seconds(range.step))
+            try? await Task.sleep(for: .seconds(section == .battery ? 60 : max(Double(range.step), min(60, range.bar))))
         }
     }
 
     func load(now: Date = Date()) async {
-        let wanted = query, keys = keys
+        let wanted = query, keys = keys, range = shownRange
         await app.history.writeFinished()
         let store = app.history.store
         var loaded: [String: ChartData] = [:]
         for key in keys {
-            loaded[key] = ChartData(range: wanted.range, end: now, points: (try? await store.points(key, range: wanted.range, now: now)) ?? [],
-                                    peak: (try? await store.peak(key, range: wanted.range, now: now)) ?? nil)
+            loaded[key] = ChartData(range: range, end: now, points: (try? await store.points(key, range: range, now: now)) ?? [],
+                                    peak: (try? await store.peak(key, range: range, now: now)) ?? nil)
         }
         var peaks: [String: HistoryPeak] = [:]
         if wanted.section == .sensors {
             let listed = [HistoryMetric.cpuTemperature.key] + (app.snapshot.sensors.value ?? []).map(\.historyKey)
             for key in listed { peaks[key] = (try? await store.peak(key, range: wanted.range, now: now)) ?? nil }
         }
+        let battery = wanted.section == .battery ? try? await store.battery(wanted.battery, now: now) : nil
         // A newer choice is already loading; its answer wins.
         guard wanted == query else { return }
         charts = loaded
+        if let battery { self.battery = battery }
         if wanted.section == .sensors { sensorPeaks = peaks }
     }
 
@@ -97,6 +127,13 @@ final class DetailsModel {
         let span = Double(max(0, (charts[key]?.range.step ?? 0) - HistoryBucket.length))
         let exact = ((try? await store.peak(key, from: date, to: date.addingTimeInterval(span))) ?? nil)?.date ?? date
         pin = Pin(date: exact, moment: (try? await store.moment(at: exact)) ?? nil)
+    }
+
+    /// The busiest moment inside a battery bar. Apps are kept for a day, so older bars have nothing to show.
+    func investigate(_ slot: BatteryHistory.Slot) async {
+        let store = app.history.store, length = Double(batteryRange.slot)
+        let busiest = ((try? await store.peak(HistoryMetric.cpuLoad.key, from: slot.start, to: slot.start.addingTimeInterval(length))) ?? nil)?.date ?? slot.start
+        pin = Pin(date: busiest, moment: (try? await store.moment(at: busiest)) ?? nil)
     }
 
     func unpin() { pin = nil }

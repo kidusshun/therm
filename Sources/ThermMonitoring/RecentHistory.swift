@@ -2,7 +2,7 @@ import Foundation
 
 /// Numeric series shared by the in-memory trend buffer and the stored history.
 public enum HistoryMetric: String, Codable, CaseIterable, Sendable {
-    case cpuTemperature, gpuTemperature, batteryTemperature, cpuLoad, memoryUsed, batteryCharge, diskFree
+    case cpuTemperature, gpuTemperature, batteryTemperature, cpuLoad, cpuSystem, memoryUsed, batteryCharge, diskFree
     case networkReceive, networkTransmit, diskRead, diskWrite
 }
 
@@ -14,6 +14,7 @@ public extension MetricSnapshot {
         values[.gpuTemperature] = hottest(.gpuZone, at: uptime)
         values[.batteryTemperature] = batteryTemperature(at: uptime)?.measurement.currentValue(at: uptime)
         values[.cpuLoad] = cpu.currentValue(at: uptime)?.overallPercent
+        values[.cpuSystem] = cpu.currentValue(at: uptime)?.systemPercent
         if let memory = memory.currentValue(at: uptime), memory.totalBytes > 0 {
             values[.memoryUsed] = Double(memory.usedBytes) / Double(memory.totalBytes) * 100
         }

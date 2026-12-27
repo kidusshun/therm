@@ -7,6 +7,12 @@ enum NativeNumbers {
         guard let number = value as? NSNumber, CFGetTypeID(number) == CFNumberGetTypeID() else { return nil }
         return UInt64(number.stringValue)
     }
+
+    /// The registry reports negative currents as wrapped 64-bit numbers.
+    static func signed(_ value: Any?) -> Int64? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFNumberGetTypeID() else { return nil }
+        return number.int64Value
+    }
 }
 
 enum InternalBattery {
@@ -56,7 +62,15 @@ public actor BatteryProvider: MetricProvider {
         let minutes = NativeNumbers.unsigned(description[source == .battery ? kIOPSTimeToEmptyKey : kIOPSTimeToFullChargeKey])
         let remaining = minutes.flatMap { $0 > 0 && (state == .charging || state == .discharging) ? Double($0) * 60 : nil }
         return BatteryUsage(chargePercent: Double(current) / Double(maximum) * 100, state: state, powerSource: source,
-                            temperatureCelsius: temperature, remainingSeconds: remaining)
+                            temperatureCelsius: temperature, remainingSeconds: remaining, watts: registry.flatMap(watts))
+    }
+
+    /// Millivolts times milliamperes.
+    static func watts(_ registry: [String: Any]) -> Double? {
+        guard let voltage = NativeNumbers.unsigned(registry["Voltage"]), voltage > 0,
+              let current = NativeNumbers.signed(registry["InstantAmperage"] ?? registry["Amperage"]) else { return nil }
+        let watts = Double(voltage) * Double(current) / 1_000_000
+        return abs(watts) <= 300 ? watts : nil
     }
 }
 

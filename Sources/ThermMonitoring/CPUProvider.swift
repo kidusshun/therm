@@ -13,7 +13,8 @@ public struct CPUTicks: Sendable {
 
 public struct CPUAccumulator: Sendable {
     private var previous: [CPUTicks]?
-    public init() {}
+    private let kinds: [CoreKind]
+    public init(kinds: [CoreKind] = []) { self.kinds = kinds }
     public mutating func reset() { previous = nil }
     public mutating func sample(_ ticks: [CPUTicks], loadAverages: [Double], uptime: TimeInterval) -> CPUUsage? {
         defer { previous = ticks }
@@ -33,14 +34,14 @@ public struct CPUAccumulator: Sendable {
         let count = Double(cores.count)
         let overall = cores.reduce(0, +) / count
         return CPUUsage(overallPercent: overall, perCorePercent: cores, systemPercent: systems / count,
-                        userPercent: users / count, idlePercent: 100 - overall, loadAverages: loadAverages, uptimeSeconds: uptime)
+                        userPercent: users / count, idlePercent: 100 - overall, loadAverages: loadAverages, uptimeSeconds: uptime, coreKinds: kinds)
     }
 }
 
 public actor CPUProvider: MetricProvider {
     public nonisolated let id: MetricID = .cpu
     public nonisolated let source: MetricSource = .mach
-    private var accumulator = CPUAccumulator()
+    private var accumulator = CPUAccumulator(kinds: CoreKinds.current)
     public init() {}
     public func resetBaseline() { accumulator.reset() }
 

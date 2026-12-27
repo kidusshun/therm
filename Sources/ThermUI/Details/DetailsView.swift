@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import ThermMonitoring
 
@@ -13,7 +14,7 @@ struct DetailsView: View {
             HStack {
                 Label(section.title, systemImage: section.symbol)
                 Spacer(minLength: 4)
-                Text(sidebarValue(section)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                SidebarValue(section: section, app: app)
             }
             .accessibilityElement(children: .combine)
         } page: {
@@ -21,7 +22,12 @@ struct DetailsView: View {
                 HStack(spacing: 12) {
                     Text(details.section.title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    if details.section != .incidents {
+                    if details.section == .battery {
+                        Picker("Range", selection: $details.batteryRange) {
+                            ForEach(BatteryRange.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    } else if details.section != .incidents {
                         Picker("Range", selection: $details.range) {
                             ForEach(HistoryRange.allCases) { Text($0.title).tag($0) }
                         }
@@ -30,9 +36,9 @@ struct DetailsView: View {
                 }
                 .frame(height: 52).padding(.horizontal, 26)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 26) {
+                    VStack(alignment: .leading, spacing: 14) {
                         if let problem = app.historyProblem { HistoryProblem(problem: problem, app: app, tokens: tokens) }
-                        if let summary = app.summary { page(summary) }
+                        DetailsPage(details: details, openSettings: openSettings)
                     }
                     .padding(.horizontal, 26).padding(.top, 8).padding(.bottom, 28)
                     .frame(maxWidth: 900, alignment: .leading)
@@ -42,8 +48,17 @@ struct DetailsView: View {
         .frame(minWidth: 780, minHeight: 500)
         .task(id: details.query) { await details.follow() }
     }
+}
 
-    private func sidebarValue(_ section: DetailSection) -> String {
+// The two parts that read live values are views of their own. Read from the window's body, a new second would rebuild the sidebar list too.
+
+private struct SidebarValue: View {
+    let section: DetailSection
+    let app: AppModel
+
+    var body: some View { Text(text).monospacedDigit().foregroundStyle(.secondary).lineLimit(1) }
+
+    private var text: String {
         guard let summary = app.summary else { return "" }
         switch section {
         case .cpu: return summary.cpuLoad.text
@@ -55,26 +70,38 @@ struct DetailsView: View {
         case .incidents: return app.incidents.isEmpty ? "" : app.incidents.count.formatted()
         }
     }
+}
+
+private struct DetailsPage: View {
+    let details: DetailsModel
+    let openSettings: () -> Void
+    private var app: AppModel { details.app }
+    private var tokens: StyleTokens { app.style.tokens }
+
+    var body: some View {
+        if let summary = app.summary { page(summary) }
+    }
 
     @ViewBuilder private func page(_ summary: SummaryModel) -> some View {
         let snapshot = app.snapshot.invalidatingExpired(at: ProcessInfo.processInfo.systemUptime)
-        let unit = app.preferences.temperatureUnit
+        let unit = summary.unit
         switch details.section {
         case .cpu:
-            chart("CPU load", summary.cpuLoad, .cpuLoad, .percent, tokens.load)
+            HistoryChart(title: "CPU load", now: summary.cpuLoad, key: HistoryMetric.cpuLoad.key, scale: .percent, color: tokens.load, details: details, tokens: tokens,
+                         part: (HistoryMetric.cpuSystem.key, "macOS", "Apps"))
             AppsPanel(details: details, summary: summary, tokens: tokens)
             CPUFacts(cpu: snapshot.cpu, tokens: tokens)
         case .memory:
             chart("Memory used", summary.memory, .memoryUsed, .percent, tokens.load)
             if details.pin != nil { AppsPanel(details: details, summary: summary, tokens: tokens) }
-            MemoryFacts(memory: snapshot.memory, tokens: tokens)
+            MemoryFacts(memory: snapshot.memory, summary: summary, tokens: tokens)
         case .sensors:
             SensorsPage(details: details, summary: summary, snapshot: snapshot, tokens: tokens)
         case .battery:
-            chart("Charge", summary.battery, .batteryCharge, .percent, tokens.load)
-            chart("Battery temperature", summary.batteryTemperature, .batteryTemperature, .temperature(unit, 10...50), tokens.temperature, height: 120)
+            BatteryGauges(battery: snapshot.battery, summary: summary, tokens: tokens)
+            BatteryHistoryCard(details: details, tokens: tokens)
             if details.pin != nil { AppsPanel(details: details, summary: summary, tokens: tokens) }
-            BatteryFacts(battery: snapshot.battery, health: snapshot.batteryHealth, summary: summary, tokens: tokens)
+            chart("Battery temperature, last 24 hours", summary.batteryTemperature, .batteryTemperature, .temperature(unit, 10...50), tokens.temperature, height: 120)
         case .network:
             chart("Download", summary.networkDown, .networkReceive, .rate, tokens.load, height: 140)
             chart("Upload", summary.networkUp, .networkTransmit, .rate, tokens.load, height: 140)
@@ -101,16 +128,16 @@ struct AppsPanel: View {
     let summary: SummaryModel
     let tokens: StyleTokens
 
-    private struct Row: Identifiable { let id: String; let name: String; let percent: Double }
+    private struct Row: Identifiable { let id: String; let name: String; let percent: Double; let icon: NSImage }
     private var rows: [Row] {
-        if let pin = details.pin { return (pin.moment?.apps ?? []).map { .init(id: "\($0.id)", name: $0.name, percent: $0.cpuPercent) } }
-        return summary.processes.map { .init(id: $0.id, name: $0.name, percent: $0.percent) }
+        if let pin = details.pin { return (pin.moment?.apps ?? []).map { .init(id: "\($0.id)", name: $0.name, percent: $0.cpuPercent, icon: AppIcons.shared.icon(named: $0.name)) } }
+        return summary.processes.map { .init(id: $0.id, name: $0.name, percent: $0.percent, icon: AppIcons.shared.icon($0)) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(title).font(.headline).foregroundStyle(tokens.load).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if details.pin != nil {
                     Button("Back to now") { details.unpin() }.buttonStyle(QuietButton()).keyboardShortcut(.cancelAction)
@@ -130,13 +157,14 @@ struct AppsPanel: View {
             } else {
                 let scale = max(100, rows.map(\.percent).max() ?? 0)
                 RowStack(tokens: tokens) {
-                    ForEach(rows) { FactRow(title: $0.name, value: Format.percent($0.percent), fraction: $0.percent / scale, color: tokens.load) }
+                    ForEach(rows) { FactRow(title: $0.name, value: Format.percent($0.percent), fraction: $0.percent / scale, color: tokens.load, icon: $0.icon) }
                 }
             }
             Text(details.pin == nil ? "Click the chart to see which apps were busy at that moment."
                 : "These apps were busy then. That doesn’t prove one of them caused the change.")
                 .font(.callout).foregroundStyle(.secondary)
         }
+        .card(padding: 14)
     }
 
     private var title: String {

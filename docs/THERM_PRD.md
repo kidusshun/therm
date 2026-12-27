@@ -43,7 +43,7 @@ GPU utilization, frequencies, power measurements, and additional sensors may be 
 - If CPU temperature is unavailable, display `—`; never substitute another temperature.
 - Summary popover: temperatures, thermal state, resource utilization, top processes, and a short “What may explain this?” assessment.
 - Detail sections: CPU, memory, sensors, battery, network, and disk charts.
-- History ranges: 15 minutes, 1 hour, 6 hours, and 24 hours.
+- History ranges: 15 minutes, 1 hour, 6 hours, and 24 hours. Battery charge: 24 hours, 7 days, and 30 days.
 - Follow system light/dark appearance; support keyboard navigation, VoiceOver, and reduced motion.
 - Onboarding explains sensor limitations and separately offers notification permission, login startup, and optional helper approval.
 - Login startup and notifications are initially off. In-app incident display works without notification permission.
@@ -97,7 +97,7 @@ Temperature threshold alerts are configurable and initially off; do not invent u
 - Battery-saver profile: five-second fast sampling and ten-second process sampling.
 - Pause polling during sleep and reset rate/delta baselines after wake or counter resets.
 - Retain recent detailed readings in a bounded memory buffer; persist ten-second aggregates in SQLite.
-- Purge history older than 24 hours and enforce a 50 MiB history limit.
+- Purge history older than 24 hours and enforce a 50 MiB history limit. Battery charge and power source are the exception: one record per five minutes, kept for 30 days.
 - Performance acceptance target on the M4 Pro, app plus helper: average below 2% of one core with popover closed, below 5% while open, and resident memory below 150 MiB under normal conditions.
 
 ## 9. Exclusions

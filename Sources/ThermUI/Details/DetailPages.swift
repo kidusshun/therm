@@ -14,28 +14,12 @@ struct CPUFacts: View {
     var body: some View {
         if let cpu = cpu.value {
             PageSection(title: "Cores", note: "\(cpu.perCorePercent.count) cores") {
-                HStack(alignment: .bottom, spacing: 6) {
-                    ForEach(Array(cpu.perCorePercent.enumerated()), id: \.offset) { index, load in
-                        VStack(spacing: 5) {
-                            GeometryReader { box in
-                                ZStack(alignment: .bottom) {
-                                    RoundedRectangle(cornerRadius: min(5, tokens.corner)).fill(tokens.panel)
-                                    RoundedRectangle(cornerRadius: min(5, tokens.corner)).fill(tokens.load)
-                                        .frame(height: max(2, box.size.height * min(1, max(0, load / 100))))
-                                }
-                            }
-                            .frame(height: 64)
-                            Text("\(index + 1)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                        }
-                        .help("Core \(index + 1): \(Format.percent(load))")
-                    }
-                }
-                .spoken("Load per core", cpu.perCorePercent.enumerated().map { "core \($0.offset + 1), \(Format.percent($0.element))" }.joined(separator: "; "))
+                CoreRings(cores: cpu.perCorePercent, kinds: cpu.coreKinds, size: 38)
             }
             PageSection(title: "Load") {
                 RowStack(tokens: tokens) {
                     FactRow(title: "Apps", value: Format.percent(cpu.userPercent), fraction: cpu.userPercent / 100, color: tokens.load)
-                    FactRow(title: "macOS", value: Format.percent(cpu.systemPercent), fraction: cpu.systemPercent / 100, color: tokens.load)
+                    FactRow(title: "macOS", value: Format.percent(cpu.systemPercent), fraction: cpu.systemPercent / 100, color: tokens.second)
                     FactRow(title: "Load average over 1, 5 and 15 minutes",
                             value: cpu.loadAverages.isEmpty ? Format.missing : cpu.loadAverages.map { $0.formatted(.number.precision(.fractionLength(1))) }.joined(separator: "   "))
                     FactRow(title: "Time since restart", value: Format.duration(cpu.uptimeSeconds))
@@ -47,25 +31,51 @@ struct CPUFacts: View {
 
 struct MemoryFacts: View {
     let memory: MetricReading<MemoryUsage>
+    let summary: SummaryModel
     let tokens: StyleTokens
 
     var body: some View {
         PageSection(title: "What is using it", note: memory.value.map { "\(Format.bytes(Double($0.totalBytes))) installed" }) {
             if let memory = memory.value {
+                HStack(alignment: .center, spacing: 28) {
+                    Ring(parts: summary.memoryParts.filter { $0.id != .free }.map { .init(fraction: $0.fraction, color: color($0.id)) }, size: 132, width: 11) {
+                        RingLabel(value: summary.memory.text, name: "Used", size: 30)
+                    }
+                    VStack(spacing: 7) { ForEach(summary.memoryParts) { Legend(color: color($0.id), title: Self.title($0.id), value: $0.text) } }
+                }
+                Rectangle().fill(tokens.hairline).frame(height: 1)
                 RowStack(tokens: tokens) {
-                    row("Apps", memory.appBytes, memory)
-                    row("Wired, always kept in memory", memory.wiredBytes, memory)
-                    row("Compressed", memory.compressedBytes, memory)
-                    row("Cached files, freed when needed", memory.cachedBytes, memory)
+                    FactRow(title: "Cached files, freed when needed", value: Format.bytes(Double(memory.cachedBytes)))
                     FactRow(title: "Swap on disk", value: memory.swap.map { Format.bytes(Double($0.usedBytes)) } ?? Format.note(memory.swapAvailability) ?? Format.missing)
                     FactRow(title: "Memory pressure", value: pressure(memory))
                 }
             } else { Unavailable(status: memory.availability) }
         }
+        if !summary.byMemory.isEmpty {
+            PageSection(title: "Apps using the most memory") {
+                RowStack(tokens: tokens) {
+                    ForEach(summary.byMemory) { FactRow(title: $0.name, value: $0.text, fraction: $0.share, color: tokens.load, icon: AppIcons.shared.icon($0)) }
+                }
+            }
+        }
     }
 
-    private func row(_ title: String, _ bytes: UInt64, _ memory: MemoryUsage) -> some View {
-        FactRow(title: title, value: Format.bytes(Double(bytes)), fraction: Double(bytes) / Double(max(1, memory.totalBytes)), color: tokens.load)
+    private func color(_ part: SummaryModel.MemoryKind) -> Color {
+        switch part {
+        case .apps: tokens.load
+        case .wired: tokens.second
+        case .compressed: tokens.third
+        case .free: .primary.opacity(0.2)
+        }
+    }
+
+    private static func title(_ part: SummaryModel.MemoryKind) -> String {
+        switch part {
+        case .apps: "Apps"
+        case .wired: "Wired, always kept in memory"
+        case .compressed: "Compressed"
+        case .free: "Free, including cached files"
+        }
     }
 
     private func pressure(_ memory: MemoryUsage) -> String {
@@ -84,7 +94,7 @@ struct SensorsPage: View {
     let snapshot: MetricSnapshot
     let tokens: StyleTokens
 
-    private var unit: TemperatureUnit { details.app.preferences.temperatureUnit }
+    private var unit: TemperatureUnit { summary.unit }
     private var sensors: [SensorReading] { snapshot.sensors.value ?? [] }
     private var selected: SensorReading? { sensors.first { $0.historyKey == details.sensor } }
 
@@ -96,8 +106,8 @@ struct SensorsPage: View {
             HistoryChart(title: "CPU hottest zone", now: summary.cpuTemperature, key: details.sensor, scale: .temperature(unit, 20...100),
                          color: tokens.temperature, details: details, tokens: tokens)
         }
-        ThermalBadge(model: summary)
         AppsPanel(details: details, summary: summary, tokens: tokens)
+        PageSection(title: "macOS thermal state") { ThermalBadge(model: summary, prefix: "") }
         PageSection(title: "Sensors", note: sensors.isEmpty ? nil : "Peak, \(details.range.spoken.lowercased())") {
             if sensors.isEmpty { Unavailable(status: snapshot.sensors.availability) } else {
                 RowStack(tokens: tokens) {
@@ -142,33 +152,76 @@ struct SensorsPage: View {
     }
 }
 
-struct BatteryFacts: View {
+struct BatteryGauges: View {
     let battery: MetricReading<BatteryUsage>
-    let health: MetricReading<BatteryHealth>
     let summary: SummaryModel
     let tokens: StyleTokens
 
     var body: some View {
-        PageSection(title: "Battery") {
-            if let battery = battery.value {
-                RowStack(tokens: tokens) {
-                    FactRow(title: "Status", value: summary.batteryDetail)
-                    FactRow(title: "Power from", value: source(battery.powerSource))
-                    FactRow(title: "Temperature", value: summary.batteryTemperature.text)
-                    FactRow(title: "Health, compared with new", value: health.value?.healthPercent.map(Format.percent) ?? note)
-                    FactRow(title: "Charge cycles", value: health.value?.cycleCount?.formatted() ?? note)
+        PageSection(title: "Now") {
+            if battery.value != nil {
+                HStack(spacing: 24) {
+                    Ring(parts: [.init(fraction: (summary.battery.value ?? 0) / 100, color: summary.onPower == false ? tokens.second : tokens.load)], size: 116, width: 10) {
+                        RingLabel(value: summary.battery.text, name: "Charge", size: 28)
+                    }
+                    .spoken("Charge", summary.battery.spoken)
+                    Ring(parts: [.init(fraction: (summary.batteryHealth.value ?? 0) / 100, color: tokens.load)], size: 116, width: 10) {
+                        RingLabel(value: summary.batteryHealth.text, name: "Health", size: 28)
+                    }
+                    .help("How much charge the battery can hold, compared with when it was new.")
+                    .spoken("Health, compared with new", summary.batteryHealth.spoken)
+                    RowStack(tokens: tokens) {
+                        FactRow(title: "Status", value: summary.batteryDetail)
+                        FactRow(title: "Power", value: summary.batteryPower ?? "None in or out")
+                        FactRow(title: "Temperature", value: summary.batteryTemperature.text)
+                        FactRow(title: "Charge cycles", value: summary.batteryCycles?.formatted() ?? summary.batteryHealth.note ?? Format.missing)
+                    }
                 }
             } else { Unavailable(status: battery.availability) }
         }
     }
+}
 
-    private var note: String { Format.note(health.availability) ?? Format.missing }
-    private func source(_ source: PowerSource) -> String {
-        switch source {
-        case .battery: "Battery"
-        case .external: "Power adapter"
-        case .unknown: "Unknown"
+struct BatteryHistoryCard: View {
+    let details: DetailsModel
+    let tokens: StyleTokens
+    @State private var hovered: BatteryHistory.Slot?
+
+    var body: some View {
+        PageSection(title: "Battery history", note: hovered.map { BatteryBars.describe($0, details.batteryRange) }) {
+            if let history = details.battery, !history.isEmpty {
+                BatteryBars(history: history, height: 150, scale: true, hovered: $hovered) { slot in
+                    // Apps are only kept for a day.
+                    if history.range == .day { Task { await details.investigate(slot) } }
+                }
+                .equatable()
+                HStack(spacing: 18) {
+                    Legend(color: tokens.second, title: "On battery")
+                    Legend(color: tokens.load, title: "On power")
+                    Spacer()
+                    if history.range == .day { Text("Click a bar to see which apps were busy.").foregroundStyle(.secondary) }
+                }
+                .font(.callout)
+                RowStack(tokens: tokens) {
+                    FactRow(title: "Time on battery while recording", value: Format.duration(history.secondsOnBattery))
+                    FactRow(title: "Charge used on battery", value: Self.used(history.used))
+                    if let last = history.lastOnPower { FactRow(title: "Last seen on power", value: "\(Self.moment(last.date)), at \(Format.percent(last.charge))") }
+                }
+            } else {
+                Text("Nothing recorded yet. Bars appear while Therm is running.").foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            }
+            Text("Therm keeps charge and power source for 30 days. Gaps are times when the Mac was asleep or Therm wasn’t running.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private static func used(_ points: Double) -> String {
+        points < 150 ? Format.percent(points) : "About \((points / 100).formatted(.number.precision(.fractionLength(1)))) full charges"
+    }
+
+    private static func moment(_ date: Date) -> String {
+        date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
     }
 }
 
@@ -240,16 +293,18 @@ struct IncidentsPage: View {
 
     var body: some View {
         if app.incidents.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("No incidents in the last 24 hours").font(.headline)
+            PageSection(title: "Last 24 hours") {
+                Text("No incidents")
                 Text("Therm records one here when a condition you’ve chosen lasts long enough, whether or not notifications are on.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         } else {
-            RowStack(tokens: tokens) {
-                ForEach(app.incidents) { incident in
-                    Button { Task { await details.show(incident) } } label: { row(incident) }
-                        .buttonStyle(.plain).help("Show this moment on the chart")
+            PageSection(title: "Last 24 hours") {
+                RowStack(tokens: tokens) {
+                    ForEach(app.incidents) { incident in
+                        Button { Task { await details.show(incident) } } label: { row(incident) }
+                            .buttonStyle(.plain).help("Show this moment on the chart")
+                    }
                 }
             }
         }

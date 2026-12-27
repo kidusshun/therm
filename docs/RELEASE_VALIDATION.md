@@ -1,6 +1,6 @@
 # Therm 1.0 release validation
 
-Measured 2026-12-24 on an Apple M4 Pro (12 cores, 24 GB), macOS 27.0.1, Xcode 27.0. Nothing here was tested on macOS 15 or on another Mac.
+Measured 2026-12-27, with the card panel and battery history, on an Apple M4 Pro (12 cores, 24 GB), macOS 27.0.1, Xcode 27.0. Nothing here was tested on macOS 15 or on another Mac.
 
 ## Install and run
 
@@ -21,25 +21,28 @@ To remove Therm: turn off login startup in Settings, quit, then delete the app a
 
 | State | CPU | Target | Resident memory | Footprint |
 | --- | --- | --- | --- | --- |
-| Everything closed | 0.44% | under 2% | 43 MB | 14 MB |
-| Panel open | 2.87% | under 5% | 74 MB | 141 MB |
-| Details open | 3.66% | under 5% | 84 MB | 40 MB |
-| Closed again | 0.58% | under 2% | 84 MB | 39 MB |
+| Everything closed | 0.99% | under 2% | 51 MB | 15 MB |
+| Panel open | 3.42% | under 5% | 81 MB | 145 MB |
+| Details open | 3.31% | under 5% | 97 MB | 224 MB |
+| Closed again | 0.81% | under 2% | 96 MB | 41 MB |
 
-Resident memory stays under the 150 MB target in every state. Footprint, which also counts graphics memory, was close to it with the panel open.
+Resident memory stays under the 150 MB target in every state. Footprint, which also counts graphics memory, does not: it reached 224 MB with details open and fell back to 41 MB once everything was closed.
+
+The CPU share depends on which cores macOS picks. The same details window, before its last optimization, took anywhere from 3.8% to 6.9% while doing the same amount of work. `make measure` therefore also prints instructions per second, which is the number to compare between versions: 26, 110, 95 and 21 million in the four states above. The Mac was in use during the run, and the version before this one took about 1.1% while closed on the same busy Mac.
 
 ## Checks
 
 | Check | Result |
 | --- | --- |
 | `make check` (lint, translations, package tests, mocked SMC tests, app build, artifact inspection) | Pass |
-| `make acceptance`: real menu-bar item, panel, ten styles, details, settings, history, with real sensors | Pass, 38 checks |
+| `make acceptance`: real menu-bar item, panel, ten styles, details, settings, history, with real sensors | Pass, 40 checks |
 | Packaged app: network sockets | None open while running |
 | Packaged app: network, location, fan-write and helper symbols | None |
-| Packaged app: stored fields | Readings, sensor identifiers, thermal state, app names and CPU shares, incidents. No paths, arguments, window titles or destinations |
+| Packaged app: stored fields | Readings, sensor identifiers, thermal state, app names and CPU shares, incidents, all for 24 hours. Battery charge and whether power was connected, for 30 days. No paths, arguments, window titles or destinations |
 | Packaged app: history file permissions | Readable only by the user |
 | Alert duration, recovery, cooldown, stale data, sleep gaps, notifications off | Pass in tests with a controlled clock |
 | History across a relaunch, damaged file, newer version, size limit | Pass in tests |
+| Upgrading a history file from before battery history | Pass in tests, and on a copy of a real file |
 
 ## Not verified
 
@@ -48,6 +51,7 @@ Resident memory stays under the 150 MB target in every state. Footprint, which a
 - VoiceOver and keyboard use by a person. Labels, spoken values and shortcuts are in place.
 - Accepting, denying and reversing notification permission and login startup in macOS itself. Both are off by default.
 - Hovering and clicking on charts by hand. The lookup behind them is tested.
+- Battery history over a real week or month. Those ranges were checked with sample data only.
 - Browser video, CapCut and charging workloads with the new app.
 - macOS 15, and Macs other than the M4 Pro. Unsupported chips show a dash for temperature.
 - The physical position of each chip zone, which rests on undocumented sensor names. See [hardware validation](HARDWARE_VALIDATION_M4_PRO.md).

@@ -19,6 +19,13 @@ import ThermMonitoring
         app.surfaces = [.details]
         try await app.history.store.open()
         let now = Date()
+        // Older charge readings outlive the other series, exactly as they do in the app.
+        try await app.history.store.write(Situation.batteryRecords(days: 30, endingAt: now).map { record in
+            var bucket = HistoryBucket(start: Int(record.date.timeIntervalSince1970))
+            bucket.series["batteryCharge"] = .init(record.charge)
+            bucket.onPower = record.onPower
+            return bucket
+        }, now: now)
         try await app.history.store.write(day(endingAt: now), now: now)
         let started = SampleTime(date: now.addingTimeInterval(-5_400), uptime: 0)
         let incident = Incident(id: UUID(), ruleID: .highCPU, startedAt: started, recoveredAt: .init(date: started.date.addingTimeInterval(760), uptime: 0), peakValue: 94,
@@ -26,6 +33,7 @@ import ThermMonitoring
         try await app.history.store.save(incident)
         await app.openHistory()
         app.apply(Situation.normal.snapshot(at: .now))
+        _ = app.summary?.processes.map(AppIcons.shared.icon)
 
         let details = DetailsModel(app: app)
         for section in DetailSection.allCases {
@@ -33,6 +41,12 @@ import ThermMonitoring
             details.range = .sixHours
             await details.load()
             try await save(DetailsView(details: details) {}, .init(width: 940, height: 860), "details-\(section.rawValue)", output)
+        }
+        details.section = .battery
+        for range in [BatteryRange.week, .month] {
+            details.batteryRange = range
+            await details.load()
+            try await save(DetailsView(details: details) {}, .init(width: 940, height: 860), "details-battery-\(range)", output)
         }
         await details.show(app.incidents[0])
         await details.load()
@@ -75,7 +89,7 @@ import ThermMonitoring
             }
             set("cpuLoad", min(97, 14 + busy * 74 + wobble * 4), 3); set("cpuTemperature", 46 + busy * 44 + wobble * 2, 1)
             set("gpuTemperature", 41 + busy * 21 + wobble, 1); set("batteryTemperature", 30 + busy * 4, 0); set("memoryUsed", 58 + busy * 20 + wobble, 0)
-            set("batteryCharge", max(8, 100 - ago.truncatingRemainder(dividingBy: 30_000) / 400), 0); set("diskFree", 183 * 1_073_741_824, 0)
+            set("cpuSystem", min(20, 4 + busy * 10 + wobble), 0); set("diskFree", 183 * 1_073_741_824, 0)
             for key in ["networkReceive", "networkTransmit", "diskRead", "diskWrite"] { set(key, 40_000 + busy * 9_000_000 + max(0, wobble) * 900_000, 20_000) }
             set("sensor:cpu", 46 + busy * 44, 1); set("sensor:gpu", 41 + busy * 21, 1); set("sensor:battery", 30 + busy * 4, 0); set("sensor:fan1", busy * 3_500, 0); set("sensor:fan2", busy * 3_600, 0)
             bucket.thermalState = busy > 0.7 ? .fair : .nominal

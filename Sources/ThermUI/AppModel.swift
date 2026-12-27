@@ -30,17 +30,26 @@ public final class AppModel {
     public private(set) var historyProblem: HistoryError?
     /// Newest first. Kept in memory too, so incidents still appear when history cannot be stored.
     public private(set) var incidents: [StoredIncident] = []
+    /// The last day of battery, for the panel.
+    public private(set) var batteryHistory: BatteryHistory?
     /// Changes when stored history was cleared or replaced, so open charts reload.
     private(set) var historyRevision = 0
     public let history: HistoryRecorder
     public let access: SystemAccess
-    var surfaces: Set<Surface> = [] { didSet { if surfaces != oldValue { refreshSummary() } } }
+    var surfaces: Set<Surface> = [] {
+        didSet {
+            guard surfaces != oldValue else { return }
+            refreshSummary()
+            if surfaces.contains(.summary), !oldValue.contains(.summary) { Task { await refreshBattery() } }
+        }
+    }
     var visible: Bool { !surfaces.isEmpty }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored var preferencesChanged: () -> Void = {}
     @ObservationIgnored private var explainer = Explainer()
     @ObservationIgnored private var engine: AlertEngine
+    @ObservationIgnored private var batteryReadAt: TimeInterval = 0
     @ObservationIgnored private var explanation = "Waiting for fresh readings."
 
     public init(defaults: UserDefaults = .standard, historyURL: URL = HistoryStore.defaultURL, access: SystemAccess = .none) {
@@ -63,6 +72,7 @@ public final class AppModel {
             for metric in HistoryMetric.allCases { series[metric] = try await history.store.points(metric.key, range: .quarterHour) }
             recent.seed(series, now: .now)
             try await history.store.closeAbandonedIncidents()
+            batteryHistory = try await history.store.battery(.day)
             incidents += try await history.store.incidents().filter { stored in !incidents.contains { $0.id == stored.id } }
         } catch { historyProblem = await history.store.problem }
     }
@@ -71,6 +81,7 @@ public final class AppModel {
         await history.discardPending()
         do { try await history.store.clear(); historyProblem = nil } catch { historyProblem = await history.store.problem }
         recent = .init()
+        batteryHistory = nil
         // A condition that still holds is part of the present, not of the past.
         incidents.removeAll { $0.recoveredAt != nil }
         historyRevision += 1
@@ -80,6 +91,14 @@ public final class AppModel {
     func rebuildHistory() async {
         do { try await history.store.rebuild(); historyProblem = nil } catch { historyProblem = await history.store.problem }
         historyRevision += 1
+    }
+
+    /// A battery bar covers twenty minutes, so once a minute is often enough.
+    func refreshBattery(now: Date = Date()) async {
+        batteryReadAt = ProcessInfo.processInfo.systemUptime
+        await history.writeFinished()
+        batteryHistory = try? await history.store.battery(.day, now: now)
+        refreshSummary()
     }
 
     // MARK: Readings
@@ -92,6 +111,7 @@ public final class AppModel {
         let events = engine.evaluate(snapshot, at: time)
         note(events, now: time.date)
         refreshSummary()
+        if surfaces.contains(.summary), time.uptime - batteryReadAt > 60 { Task { await refreshBattery() } }
         return events
     }
 
@@ -124,21 +144,31 @@ public final class AppModel {
     private func refreshSummary() {
         guard visible else { summary = nil; return }
         let active = engine.active.map { "\($0.ruleID.title) since \($0.startedAt.date.formatted(date: .omitted, time: .shortened))" }
-        summary = SummaryModel(snapshot: snapshot, recent: recent, explanation: explanation, activeIncidents: active, unit: preferences.temperatureUnit)
+        summary = SummaryModel(snapshot: snapshot, recent: recent, explanation: explanation, activeIncidents: active, unit: preferences.temperatureUnit,
+                               batteryHistory: batteryHistory, hiddenCards: preferences.hiddenCards)
+    }
+
+    struct MenuBarItem: Equatable { let label, text, spoken: String }
+
+    func menuBarItems(at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> [MenuBarItem] {
+        let values = snapshot.numericValues(at: uptime)
+        func item(_ label: String, _ name: String, _ text: String) -> MenuBarItem {
+            .init(label: label, text: text, spoken: "\(name) \(text == Format.missing ? "unavailable" : text)")
+        }
+        return preferences.menuBarMetrics.map { metric in
+            switch metric {
+            case .cpuTemperature: item("Temp", "CPU hottest zone", Format.temperature(values[.cpuTemperature], unit: preferences.temperatureUnit))
+            case .cpuUsage: item("CPU", "CPU load", Format.percent(values[.cpuLoad]))
+            case .memory: item("Memory", "Memory", Format.percent(values[.memoryUsed]))
+            case .network: item("Down", "Download", Format.rate(values[.networkReceive]))
+            case .battery: item("Battery", "Battery", Format.percent(values[.batteryCharge]))
+            }
+        }
     }
 
     /// Text and spoken text for the menu bar.
     public func menuBar(at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) -> (text: String, spoken: String) {
-        let values = snapshot.numericValues(at: uptime)
-        func say(_ name: String, _ text: String) -> (String, String) { (text, "\(name) \(text == Format.missing ? "unavailable" : text)") }
-        let parts = preferences.menuBarMetrics.map { metric in
-            switch metric {
-            case .cpuTemperature: say("CPU hottest zone", Format.temperature(values[.cpuTemperature], unit: preferences.temperatureUnit))
-            case .cpuUsage: say("CPU load", Format.percent(values[.cpuLoad]))
-            case .memory: say("Memory", Format.percent(values[.memoryUsed]))
-            case .network: say("Download", Format.rate(values[.networkReceive]))
-            }
-        }
-        return (parts.map(\.0).joined(separator: "  "), parts.map(\.1).joined(separator: ", "))
+        let items = menuBarItems(at: uptime)
+        return (items.map(\.text).joined(separator: "  "), items.map(\.spoken).joined(separator: ", "))
     }
 }

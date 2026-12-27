@@ -81,6 +81,27 @@ import Testing
         #expect(marks.map { calendar.component(.minute, from: $0) } == [15, 20, 25])
     }
 
+    @Test func barsCoverTheirPointsAndKeepTheHighestReading() {
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        let points = (0..<60).map { HistoryPoint(date: start.addingTimeInterval(Double($0) * 60), minimum: 1, average: 10, maximum: $0 == 30 ? 90 : 12) }
+        let bars = ChartData(range: .sixHours, end: start.addingTimeInterval(3_600), points: points, peak: nil).bars
+        #expect(bars.count <= 16)
+        #expect(bars.map(\.maximum).max() == 90)
+        #expect(bars.allSatisfy { abs($0.average - 10) < 0.001 && $0.length == 240 })
+    }
+
+    @Test func menuBarNamesEveryReading() {
+        defer { cleanUp() }
+        let app = makeApp()
+        app.preferences.temperatureUnit = .celsius
+        app.preferences.menuBarMetrics = [.cpuTemperature, .battery]
+        let time = SampleTime.now
+        app.apply(MockSnapshots.make(.idle, at: time), at: time)
+        #expect(app.menuBarItems(at: time.uptime).map(\.label) == ["Temp", "Battery"])
+        #expect(app.menuBar(at: time.uptime).text == "42°  64%")
+        #expect(MenuBarImage.draw(app.menuBarItems(at: time.uptime)).size.width > 40)
+    }
+
     @Test func scalesStayPutAcrossRanges() {
         #expect(ChartScale.percent.limits(12, 3) == 0...100)
         #expect(ChartScale.temperature(.celsius, 20...100).limits(60, 40) == 20...100)
@@ -125,11 +146,14 @@ import Testing
         let app = makeApp()
         app.preferences.temperatureUnit = .fahrenheit
         app.preferences.alertRules[0].threshold = 65
+        app.preferences.hiddenCards = [.disk]
+        app.preferences.menuBarLabels = false
         app.style = .console
         let relaunched = makeApp()
         #expect(relaunched.preferences.temperatureUnit == .fahrenheit)
         #expect(relaunched.preferences.alertRules[0].threshold == 65)
         #expect(relaunched.style == .console)
+        #expect(relaunched.preferences.hiddenCards == [.disk] && !relaunched.preferences.menuBarLabels)
         #expect(!relaunched.preferences.notificationsEnabled)
 
         let old = Data(#"{"temperatureUnit":"celsius","samplingProfile":"warp","loginStartupEnabled":true}"#.utf8)
@@ -137,6 +161,7 @@ import Testing
         #expect(decoded.temperatureUnit == .celsius)
         #expect(decoded.samplingProfile == .normal)
         #expect(decoded.alertRules == AlertRule.defaults)
+        #expect(decoded.hiddenCards.isEmpty && decoded.menuBarLabels)
     }
 
     @Test func clearingHistoryKeepsSettingsAndRemovesPastIncidents() async throws {

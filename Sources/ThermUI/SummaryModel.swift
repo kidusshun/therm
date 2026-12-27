@@ -15,6 +15,7 @@ public struct SummaryModel: Equatable, Sendable {
     }
     public struct Process: Equatable, Identifiable, Sendable {
         public let id: String
+        public let pid: Int32
         public let name: String
         public let percent: Double
         public let text: String
@@ -25,6 +26,28 @@ public struct SummaryModel: Equatable, Sendable {
         public let id: String
         public let label: String
         public let reading: Reading
+    }
+    /// Fifteen seconds of the recent trend. Bars start on round times, so they never shift under the pointer.
+    public struct Bar: Equatable, Identifiable, Sendable {
+        public static let length = 15, count = 60
+        public let id: Int
+        public let apps, system, down, up: Double?
+        public var date: Date { Date(timeIntervalSince1970: Double(id * Self.length)) }
+        public var load: Double? { apps.map { $0 + (system ?? 0) } }
+    }
+    public enum MemoryKind: String, Sendable { case apps, wired, compressed, free }
+    public struct MemoryPart: Equatable, Identifiable, Sendable {
+        public let id: MemoryKind
+        public let text: String
+        public let fraction: Double
+        public var title: String {
+            switch id {
+            case .apps: "Apps"
+            case .wired: "Wired"
+            case .compressed: "Compressed"
+            case .free: "Free"
+            }
+        }
     }
     public struct TrendPoint: Equatable, Sendable {
         public let date: Date
@@ -40,6 +63,19 @@ public struct SummaryModel: Equatable, Sendable {
     public let thermalState: ThermalState?
     public let thermalText: String
     public let cores: [Double]
+    public let coreKinds: [CoreKind]
+    public let appsLoad, systemLoad: Reading
+    public let bars: [Bar]
+    public let peakDown, peakUp: Reading
+    public let memoryParts: [MemoryPart]
+    public let batteryHealth: Reading
+    public let batteryCycles: Int?
+    public let batteryPower: String?
+    public let onPower: Bool?
+    public let batteryHistory: BatteryHistory?
+    public let diskUsed: Double?
+    public let byMemory: [Process]
+    public let cards: [SummaryCard]
     public let fans: [Fan]
     public let processes: [Process]
     public let processNote: String?
@@ -53,12 +89,14 @@ public struct SummaryModel: Equatable, Sendable {
 
     public init(snapshot raw: MetricSnapshot, recent: RecentHistory = .init(), explanation: String,
                 activeIncidents: [String] = [], unit: TemperatureUnit = .system,
+                batteryHistory: BatteryHistory? = nil, hiddenCards: Set<SummaryCard> = [],
                 at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         let snapshot = raw.invalidatingExpired(at: uptime)
         let values = snapshot.numericValues(at: uptime)
         func reading(_ value: Double?, _ status: MetricAvailability, _ text: (Double?) -> String) -> Reading {
             Reading(text: text(value), value: value, status: value == nil && status == .available ? .missing : status)
         }
+        let unit = unit.resolved
         let degrees: (Double?) -> String = { Format.temperature($0, unit: unit) }
 
         self.unit = unit
@@ -83,6 +121,20 @@ public struct SummaryModel: Equatable, Sendable {
         thermalState = snapshot.thermalState.value
         thermalText = Format.thermalState(thermalState)
         cores = snapshot.cpu.value?.perCorePercent ?? []
+        coreKinds = snapshot.cpu.value?.coreKinds ?? []
+        appsLoad = reading(snapshot.cpu.value?.userPercent, snapshot.cpu.availability, Format.percent)
+        systemLoad = reading(snapshot.cpu.value?.systemPercent, snapshot.cpu.availability, Format.percent)
+        bars = Self.bars(recent)
+        peakDown = reading(recent.samples.compactMap { $0.values[.networkReceive] }.max(), .missing, Format.rate)
+        peakUp = reading(recent.samples.compactMap { $0.values[.networkTransmit] }.max(), .missing, Format.rate)
+        memoryParts = snapshot.memory.value.map(Self.parts) ?? []
+        batteryHealth = reading(snapshot.batteryHealth.value?.healthPercent, snapshot.batteryHealth.availability, Format.percent)
+        batteryCycles = snapshot.batteryHealth.value?.cycleCount
+        batteryPower = snapshot.battery.value?.watts.flatMap(Self.powerText)
+        onPower = snapshot.battery.value.flatMap { $0.powerSource == .unknown ? nil : $0.powerSource == .external }
+        self.batteryHistory = batteryHistory
+        diskUsed = snapshot.diskCapacity.value.map { 1 - Double($0.availableBytes) / Double(max(1, $0.totalBytes)) }
+        cards = SummaryCard.allCases.filter { !hiddenCards.contains($0) }
         fans = (snapshot.sensors.value ?? []).filter { $0.location == .fan }.enumerated().map { index, sensor in
             Fan(id: sensor.id, label: "Fan \(index + 1)",
                 reading: reading(sensor.measurement.currentValue(at: uptime), sensor.measurement.availability) {
@@ -92,8 +144,14 @@ public struct SummaryModel: Equatable, Sendable {
         let top = (snapshot.processes.value?.entries ?? []).sorted { $0.cpuPercent > $1.cpuPercent }.prefix(5)
         let scale = max(100, top.first?.cpuPercent ?? 0)
         processes = top.map {
-            Process(id: "\($0.id.pid)-\($0.id.startTime)", name: $0.name, percent: $0.cpuPercent,
+            Process(id: "\($0.id.pid)-\($0.id.startTime)", pid: $0.id.pid, name: $0.name, percent: $0.cpuPercent,
                     text: Format.percent($0.cpuPercent), share: min(1, max(0, $0.cpuPercent / scale)))
+        }
+        let largest = snapshot.processes.value?.byMemory ?? []
+        let widest = Double(max(1, largest.first?.memoryBytes ?? 1))
+        byMemory = largest.map {
+            Process(id: "\($0.id.pid)-\($0.id.startTime)", pid: $0.id.pid, name: $0.name, percent: $0.cpuPercent,
+                    text: Format.bytes(Double($0.memoryBytes)), share: Double($0.memoryBytes) / widest)
         }
         processNote = processes.isEmpty ? Format.note(snapshot.processes.availability).map { "App activity: \($0.lowercased())" } ?? "No busy apps right now" : nil
 
@@ -112,6 +170,35 @@ public struct SummaryModel: Equatable, Sendable {
         peakLoad = reading(busiest, .missing, Format.percent)
         self.explanation = explanation
         self.activeIncidents = activeIncidents
+    }
+
+    static func bars(_ recent: RecentHistory) -> [Bar] {
+        guard let latest = recent.samples.last?.time.date else { return [] }
+        let slots = Dictionary(grouping: recent.samples) { Int($0.time.date.timeIntervalSince1970) / Bar.length }
+        let last = Int(latest.timeIntervalSince1970) / Bar.length
+        return (last - Bar.count + 1...last).map { index in
+            func mean(_ metric: HistoryMetric) -> Double? {
+                let values = (slots[index] ?? []).compactMap { $0.values[metric] }
+                return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+            }
+            let load = mean(.cpuLoad), system = mean(.cpuSystem)
+            return Bar(id: index, apps: load.map { max(0, $0 - (system ?? 0)) }, system: system, down: mean(.networkReceive), up: mean(.networkTransmit))
+        }
+    }
+
+    /// The same four parts that make up the memory ring.
+    static func parts(_ memory: MemoryUsage) -> [MemoryPart] {
+        let total = Double(max(1, memory.totalBytes))
+        let used: [(MemoryKind, UInt64)] = [(.apps, memory.appBytes), (.wired, memory.wiredBytes), (.compressed, memory.compressedBytes)]
+        let free = max(0, total - used.reduce(0) { $0 + Double($1.1) })
+        return used.map { .init(id: $0.0, text: Format.bytes(Double($0.1)), fraction: Double($0.1) / total) }
+            + [.init(id: .free, text: Format.bytes(free), fraction: free / total)]
+    }
+
+    /// Shown beside the status, which already says whether the battery is charging.
+    static func powerText(_ watts: Double) -> String? {
+        if abs(watts) < 0.05 { return nil }
+        return watts > 0 ? "Taking in \(Format.watts(watts))" : "Using \(Format.watts(-watts))"
     }
 
     static func sensorStatus(_ snapshot: MetricSnapshot, where matches: (SensorReading) -> Bool) -> MetricAvailability {

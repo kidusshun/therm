@@ -68,11 +68,21 @@ public enum NativeProcessAccess {
         return value
     }
 
-    private static func executableName(_ pid: Int32) -> String? {
+    /// The app a process belongs to, so its icon can be shown. Used at once and never stored.
+    public static func appBundle(_ pid: Int32) -> String? { path(pid).flatMap(appBundle(inside:)) }
+
+    /// Helpers live inside the app they serve, so the outermost bundle wins.
+    static func appBundle(inside path: String) -> String? {
+        path.range(of: ".app/").map { String(path[..<$0.lowerBound]) + ".app" }
+    }
+
+    private static func executableName(_ pid: Int32) -> String? { path(pid)?.split(separator: "/").last.map(String.init) }
+
+    private static func path(_ pid: Int32) -> String? {
         var bytes = [UInt8](repeating: 0, count: Int(4 * MAXPATHLEN))
         let count = bytes.withUnsafeMutableBytes { proc_pidpath(pid, $0.baseAddress, UInt32($0.count)) }
         guard count > 0 else { return nil }
-        return String(decoding: bytes.prefix(Int(count)), as: UTF8.self).split(separator: "/").last.map(String.init)
+        return String(decoding: bytes.prefix(Int(count)), as: UTF8.self)
     }
 
     private static func usage(_ pid: Int32) -> rusage_info_v4? {

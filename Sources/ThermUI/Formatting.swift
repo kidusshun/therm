@@ -33,6 +33,10 @@ public enum Format {
         return value < 1024 ? "0 KB/s" : bytes(value) + "/s"
     }
 
+    public static func watts(_ value: Double) -> String {
+        "\(value.formatted(.number.precision(.fractionLength(value < 100 ? 1 : 0)))) W"
+    }
+
     public static func duration(_ seconds: TimeInterval?) -> String {
         guard let seconds, seconds.isFinite, seconds >= 0 else { return missing }
         let minutes = Int(seconds / 60)

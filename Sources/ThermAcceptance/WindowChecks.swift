@@ -40,34 +40,53 @@ extension ThermAcceptance {
     // MARK: Cost
 
     /// CPU as a share of one core over a minute in each state. The first half minute is left out as launch work.
+    /// `--only=panel` or `--only=details` measures one state.
     func measure() async throws {
+        let only = CommandLine.arguments.first { $0.hasPrefix("--only=") }?.dropFirst(7)
         try await wait(26)
-        try await cost("closed", limit: 2)
-        controller.showSummary()
+        if only == nil { try await cost("closed", limit: 2) }
+        if only != "details" {
+            controller.showSummary()
+            try await wait(3)
+            try await cost("panel open", limit: 5, surfaces: [.summary])
+            controller.popover.performClose(nil)
+        }
+        if only != "panel" {
+            controller.openDetails(.cpu)
+            // Above other windows, because a covered one drops to the slower rate and would look cheaper than it is.
+            controller.windows[.details]?.level = .floating
+            try await wait(3)
+            try await cost("details open", limit: 5, surfaces: [.details])
+            controller.windows[.details]?.close()
+        }
         try await wait(3)
-        try await cost("panel open", limit: 5)
-        controller.popover.performClose(nil)
-        controller.openDetails(.cpu)
-        try await wait(3)
-        try await cost("details open", limit: 5)
-        controller.windows[.details]?.close()
-        try await wait(3)
-        try await cost("closed again", limit: 2)
+        if only == nil { try await cost("closed again", limit: 2) }
     }
 
-    private func cost(_ state: String, limit: Double) async throws {
-        let start = Date(), before = Self.cpuSeconds()
+    private func cost(_ state: String, limit: Double, surfaces: Set<AppModel.Surface> = []) async throws {
+        let start = Date(), before = Self.cpuSeconds(), work = Self.instructions()
         try await wait(60)
+        check(controller.model.surfaces == surfaces, "\(state): nothing else was open")
         let percent = (Self.cpuSeconds() - before) / Date().timeIntervalSince(start) * 100
+        // Time per instruction depends on which cores macOS picks and how fast they run. The count does not.
+        let millions = Double(Self.instructions() - work) / Date().timeIntervalSince(start) / 1_000_000
         let (resident, footprint) = Self.memory()
         check(percent < limit && resident > 0 && resident < 150,
-              "\(state): \(String(format: "%.2f", percent))% of one core, \(Int(resident)) MB resident, \(Int(footprint)) MB footprint")
+              "\(state): \(String(format: "%.2f", percent))% of one core, \(Int(millions)) million instructions a second, \(Int(resident)) MB resident, \(Int(footprint)) MB footprint")
     }
 
     private static func cpuSeconds() -> Double {
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
         return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+    }
+
+    private static func instructions() -> UInt64 {
+        var info = rusage_info_v4()
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
+        }
+        return result == 0 ? info.ri_instructions : 0
     }
 
     private static func memory() -> (resident: Double, footprint: Double) {

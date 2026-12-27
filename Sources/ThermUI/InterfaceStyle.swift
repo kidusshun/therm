@@ -25,7 +25,7 @@ public enum InterfaceStyle: String, CaseIterable, Identifiable, Sendable {
 
     public var summary: String {
         switch self {
-        case .quiet: "Rounded tiles, close to Control Center"
+        case .quiet: "Cards with rings and bars for every part of the Mac"
         case .dial: "One instrument gauge with everything around it"
         case .timeline: "The last 15 minutes first, numbers second"
         case .sentence: "Says what is going on in plain words"
@@ -43,6 +43,9 @@ public enum InterfaceStyle: String, CaseIterable, Identifiable, Sendable {
 struct StyleTokens {
     var temperature: Color
     var load: Color
+    /// Partners for `load` in charts with more than one series. Checked for contrast and color blindness against the quiet cards.
+    var second = Color.pair(0xD9467F, 0xE05A93)
+    var third = Color.pair(0xBC8100, 0xD19A1A)
     var design: Font.Design = .default
     var corner: CGFloat = 10
     /// Nil when the style draws its own.
@@ -55,7 +58,7 @@ extension InterfaceStyle {
     var tokens: StyleTokens {
         switch self {
         case .quiet: .init(temperature: .pair(0xE8590C, 0xE76624), load: .pair(0x257DE0, 0x338CED), corner: 12,
-                           background: .pair(0xF1F1F3, 0x262628))
+                           background: .pair(0xEBECEF, 0x1B1C21), panel: .pair(0xFAFAFB, 0x25262C), hairline: .pair(0xDBDCE0, 0x393B43))
         case .dial: .init(temperature: .pair(0xD9580F, 0xE76624), load: .pair(0x008F73, 0x00A888), corner: 14,
                           background: .pair(0xECECEA, 0x1B1C1B))
         case .timeline: .init(temperature: .pair(0xD9480F, 0xE76624), load: .pair(0x6A4CE2, 0x9887EF), corner: 8,
