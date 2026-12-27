@@ -167,7 +167,7 @@ struct LoginRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SettingRow(title: "Open Therm when you log in", detail: note) {
-                Toggle("", isOn: Binding(get: { status == .on || status == .needsApproval }, set: change))
+                Toggle("", isOn: Binding(get: { status == .on || status == .needsApproval }, set: { change($0) }))
                     .toggleStyle(.switch).controlSize(.small).disabled(status == .unavailable)
             }
             if status == .needsApproval { Button("Open Login Items settings") { SystemAccess.openLoginSettings() } }
@@ -201,7 +201,7 @@ struct NotificationRow: View {
             SettingRow(title: "Notify me about incidents",
                        detail: refused ? "macOS isn’t allowing notifications from Therm. Incidents are still recorded here."
                            : "For example, CPU load that stays high. At most one every 10 minutes for each condition.") {
-                Toggle("", isOn: Binding(get: { app.preferences.notificationsEnabled }, set: change)).toggleStyle(.switch).controlSize(.small)
+                Toggle("", isOn: Binding(get: { app.preferences.notificationsEnabled }, set: { change($0) })).toggleStyle(.switch).controlSize(.small)
             }
             if refused { Button("Open Notifications settings") { SystemAccess.openNotificationSettings() } }
         }
