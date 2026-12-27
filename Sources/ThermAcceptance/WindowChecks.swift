@@ -140,7 +140,7 @@ extension ThermAcceptance {
         }
         try await run("no window", 0..<60)
         model.surfaces = [.summary]
-        let panel = show(SummaryPanel(model: model, actions: .init(), room: 1_000) { _ in })
+        let panel = show(SummaryPanel(model: model, actions: .init(), room: 1_000))
         try await wait(1)
         try await run("panel, nothing new", 100..<160, changing: false)
         try await run("panel", 200..<260)
