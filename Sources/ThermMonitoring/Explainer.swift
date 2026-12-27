@@ -27,17 +27,18 @@ public struct Explainer: Sendable {
         if state == .serious { sentences.append("macOS reports serious thermal pressure.") }
 
         let names = busiest
+        var loadSaid = true
         if let highSince, uptime - highSince >= Self.sustained {
             sentences.append("CPU load has stayed high." + contributors(names, snapshot))
         } else if let load, load >= Self.highLoad {
             sentences.append("CPU load just rose." + contributors(names, snapshot))
-        }
+        } else { loadSaid = false }
         if snapshot.battery.value?.state == .charging { sentences.append("Charging may be adding warmth.") }
         if let warming = warming(snapshot, recent, uptime) {
             sentences.append(state == .nominal ? "\(warming), though macOS reports a normal thermal state." : "\(warming).")
         }
         if state == .fair { sentences.append("macOS reports a slightly raised thermal state.") }
-        if sentences.count < 2, let load, load < Self.highLoad {
+        if !loadSaid, sentences.count < 2, let load {
             sentences.append(load < 20 ? "CPU load is low." : "CPU load is moderate." + (sentences.isEmpty ? contributors(names, snapshot) : ""))
         }
         if sentences.count < 2, snapshot.hottestCPU(at: uptime) == nil { sentences.append("The CPU temperature isn’t available.") }

@@ -50,6 +50,11 @@ private func battery(_ percent: Double, _ state: BatteryState) -> BatteryUsage {
         #expect(text[6] == "CPU load has stayed high. Xcode and Safari are the busiest apps.")
     }
 
+    @Test func loadIsDescribedOnce() {
+        let text = run(stride(from: 0.0, through: 60, by: 5).map { ($0, snapshot($0, load: $0 <= 40 ? 80 : 40)) })
+        #expect(text[12].hasPrefix("CPU load has stayed high.") && !text[12].contains("moderate"))
+    }
+
     @Test func aGapRestartsTheClock() {
         let text = run([(0, snapshot(0, load: 90)), (5, snapshot(5, load: 90)), (600, snapshot(600, load: 90))])
         #expect(text[2].hasPrefix("CPU load just rose."))
@@ -162,6 +167,16 @@ private func battery(_ percent: Double, _ state: BatteryState) -> BatteryUsage {
         #expect(engine.active.count == 1)
         engine.rules = AlertRule.defaults.map { var rule = $0; rule.enabled = false; return rule }
         #expect(engine.evaluate(snapshot(2, freeGiB: 1), at: time(2)).count == 1)
+        #expect(engine.active.isEmpty)
+    }
+
+    @Test func clearingALimitEndsItsIncident() {
+        var rule = AlertRule.defaults.first { $0.id == .temperature }!
+        (rule.enabled, rule.threshold, rule.sustainedSeconds) = (true, 70, 0)
+        var engine = AlertEngine(rules: [rule])
+        #expect(opened(engine.evaluate(snapshot(0, celsius: 90), at: time(0))) == [.temperature])
+        engine.rules[0].threshold = nil
+        #expect(engine.evaluate(snapshot(2, celsius: 90), at: time(2)).count == 1)
         #expect(engine.active.isEmpty)
     }
 

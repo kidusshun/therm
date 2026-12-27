@@ -73,6 +73,7 @@ public final class AppModel {
             try await history.store.closeAbandonedIncidents()
             batteryHistory = try await history.store.battery(.day)
             incidents += try await history.store.incidents().filter { stored in !incidents.contains { $0.id == stored.id } }
+            dropOldIncidents(now: Date())
         } catch { historyProblem = await history.store.problem }
     }
 
@@ -107,7 +108,8 @@ public final class AppModel {
         recent.append(.init(time: time, values: snapshot.numericValues(at: time.uptime)))
         explanation = explainer.update(snapshot, recent: recent, at: time.uptime)
         let events = engine.evaluate(snapshot, at: time)
-        note(events, now: time.date)
+        note(events)
+        dropOldIncidents(now: time.date)
         refreshSummary()
         if surfaces.contains(.summary), time.uptime - batteryReadAt > 60 { Task { await refreshBattery() } }
         return events
@@ -126,17 +128,28 @@ public final class AppModel {
     /// Ends open incidents before quitting.
     func finish(at time: SampleTime = .now) async {
         let events = engine.finish(at: time)
-        note(events, now: time.date)
+        note(events)
         await handle(events)
     }
 
-    private func note(_ events: [AlertEvent], now: Date) {
-        guard !events.isEmpty else { return }
+    private func note(_ events: [AlertEvent]) {
         for event in events {
             let incident = StoredIncident(event.incident)
             if let index = incidents.firstIndex(where: { $0.id == incident.id }) { incidents[index] = incident } else { incidents.insert(incident, at: 0) }
         }
-        incidents.removeAll { now.timeIntervalSince($0.recoveredAt ?? now) > HistoryStore.retention }
+    }
+
+    private func dropOldIncidents(now: Date) {
+        let old: (StoredIncident) -> Bool = { now.timeIntervalSince($0.recoveredAt ?? now) > HistoryStore.retention }
+        // Checked first, because any change to the list redraws the windows that show it.
+        if incidents.contains(where: old) { incidents.removeAll(where: old) }
+    }
+
+    /// Stores a snapshot, and learns whether storing still works. A full disk or a damaged file can turn up at any time.
+    func record(_ snapshot: MetricSnapshot, at time: SampleTime = .now) async {
+        await history.record(snapshot, at: time)
+        let problem = await history.store.problem
+        if problem != historyProblem { historyProblem = problem }
     }
 
     private func refreshSummary() {

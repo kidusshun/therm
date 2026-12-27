@@ -34,7 +34,9 @@ public struct NetworkAccumulator: Sendable {
             return NetworkInterfaceUsage(id: current.id, name: current.name, isActive: current.active,
                                          isLoopback: current.loopback, rates: rates, availability: rates == nil ? .missing : .available)
         }
-        let active = interfaces.filter { $0.isActive && !$0.isLoopback }
+        // Traffic through a VPN tunnel or a virtual machine's bridge crosses Wi-Fi or Ethernet too, and must not be counted twice.
+        let outside = interfaces.filter { $0.isActive && !$0.isLoopback }, hardware = outside.filter { $0.name.hasPrefix("en") }
+        let active = hardware.isEmpty ? outside : hardware
         var combined: ByteRates?
         if !active.isEmpty, active.allSatisfy({ $0.rates != nil }) {
             combined = ByteRates(readBytesPerSecond: active.compactMap(\.rates?.readBytesPerSecond).reduce(0, +),

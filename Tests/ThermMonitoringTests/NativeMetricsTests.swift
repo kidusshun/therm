@@ -55,6 +55,21 @@ private func interface(_ id: String = "1:en0", generation: String = "a", active:
     #expect(usage.interfaces.first { $0.isLoopback }?.rates?.readBytesPerSecond == 500_000)
 }
 
+@Test func tunnelledTrafficIsCountedOnce() {
+    func named(_ name: String, _ received: UInt64) -> InterfaceCounters { .init(id: name, name: name, generation: "a", active: true, loopback: false, received: received, transmitted: 0) }
+    var accumulator = NetworkAccumulator()
+    _ = accumulator.sample([named("en0", 0), named("utun4", 0), named("bridge100", 0)], at: 1)
+    let usage = accumulator.sample([named("en0", 1_000), named("utun4", 950), named("bridge100", 500)], at: 2)
+    #expect(usage.combinedRates?.readBytesPerSecond == 1_000)
+    #expect(usage.interfaces.count == 3)
+    // Without any hardware interface, what is left still counts.
+    var tunnelOnly = NetworkAccumulator()
+    _ = tunnelOnly.sample([named("utun4", 0)], at: 1)
+    #expect(tunnelOnly.sample([named("utun4", 10)], at: 2).combinedRates?.readBytesPerSecond == 10)
+}
+
+@Test func timeSinceRestartIncludesSleep() { #expect(CPUProvider.sinceRestart >= ProcessInfo.processInfo.systemUptime - 1) }
+
 @Test func networkReplacementReconnectDecreaseAndNewInterfaceInvalidateCombinedRate() {
     var accumulator = NetworkAccumulator()
     _ = accumulator.sample([interface(received: 100)], at: 1)

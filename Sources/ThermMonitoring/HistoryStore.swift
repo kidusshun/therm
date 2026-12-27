@@ -280,8 +280,10 @@ public actor HistoryStore {
             }
         } catch {
             pending = Array(pending.suffix(Self.pendingLimit))
+            if connection != nil { problem = error as? HistoryError ?? .unavailable(error.localizedDescription) }
             throw error
         }
+        problem = nil
         let saved = Set(buckets.map(\.start))
         pending.removeAll { saved.contains($0.start) }
         if try pages("page_count") - pages("freelist_count") > pageLimit * 9 / 10 { try trimOldestQuarter() }
@@ -310,7 +312,12 @@ public actor HistoryStore {
         var merged = Dictionary(try blocks(from: start, to: start).map { ($0.start, $0) }) { first, _ in first }
         for bucket in buckets {
             var bucket = bucket
-            if let old = merged[bucket.start] { bucket.series.merge(old.series) { $0.joined($1) } }
+            if let old = merged[bucket.start] {
+                bucket.series.merge(old.series) { $0.joined($1) }
+                bucket.thermalState = bucket.thermalState ?? old.thermalState
+                bucket.onPower = bucket.onPower ?? old.onPower
+                if bucket.processes.isEmpty { bucket.processes = old.processes }
+            }
             merged[bucket.start] = bucket
         }
         try run("INSERT OR REPLACE INTO blocks VALUES (?, ?)", [Int64(start), try HistoryBlock(merged.values.sorted { $0.start < $1.start }, start: start).encoded()])
@@ -328,7 +335,8 @@ public actor HistoryStore {
         try query("SELECT start, data FROM blocks WHERE start BETWEEN ? AND ? ORDER BY start", [Int64(HistoryBlock.start(of: start)), Int64(end)]) { row in
             guard let bytes = sqlite3_column_blob(row, 1) else { return }
             let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(row, 1)))
-            guard let block = try? HistoryBlock.decode(data) else { throw HistoryError.damaged }
+            // One unreadable block is a five-minute gap, not a reason to hide the rest.
+            guard let block = try? HistoryBlock.decode(data) else { return }
             buckets += block.buckets(from: Int(sqlite3_column_int64(row, 0)))
         }
         return buckets
@@ -380,7 +388,7 @@ public actor HistoryStore {
 
     // MARK: SQLite
 
-    private static let full = "full"
+    private static let full = "no space left"
 
     private static func error(_ handle: OpaquePointer) -> HistoryError {
         switch sqlite3_errcode(handle) {

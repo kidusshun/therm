@@ -50,7 +50,7 @@ public actor CPUProvider: MetricProvider {
             let ticks = try Self.counters()
             var averages = [Double](repeating: 0, count: 3)
             guard getloadavg(&averages, 3) == 3 else { throw ProviderFailure(.failed) }
-            guard let usage = accumulator.sample(ticks, loadAverages: averages, uptime: time.uptime) else {
+            guard let usage = accumulator.sample(ticks, loadAverages: averages, uptime: Self.sinceRestart) else {
                 return .unavailable(.cpu, status: .missing, at: time, source: source)
             }
             return .cpu(.init(usage, at: time, source: source, maximumAge: id.samplingClass.defaultMaximumAge))
@@ -59,6 +59,9 @@ public actor CPUProvider: MetricProvider {
             throw error
         }
     }
+
+    /// Unlike system uptime, this keeps counting while the Mac sleeps.
+    static var sinceRestart: TimeInterval { Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000 }
 
     private static func counters() throws -> [CPUTicks] {
         let host = mach_host_self()

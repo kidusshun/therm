@@ -38,13 +38,22 @@ public struct MonitoringPreferences: Codable, Equatable, Sendable {
         menuBarLabels = (try? values.decode(Bool.self, forKey: .menuBarLabels)) ?? menuBarLabels
         hiddenCards = (try? values.decode(Set<SummaryCard>.self, forKey: .hiddenCards)) ?? hiddenCards
         notificationsEnabled = (try? values.decode(Bool.self, forKey: .notificationsEnabled)) ?? notificationsEnabled
-        let saved = (try? values.decode([AlertRule].self, forKey: .alertRules)) ?? []
+        let saved = ((try? values.decode([Readable<AlertRule>].self, forKey: .alertRules)) ?? []).compactMap(\.value)
         alertRules = AlertRule.defaults.map { rule in saved.first { $0.id == rule.id } ?? rule }
     }
 }
 
+/// One item of a list, or nothing if this version can't read it.
+private struct Readable<Value: Decodable>: Decodable {
+    let value: Value?
+    init(from decoder: any Decoder) throws { value = try? Value(from: decoder) }
+}
+
 public struct AlertRule: Codable, Equatable, Identifiable, Sendable {
-    public enum ID: String, Codable, Sendable { case highCPU, thermalPressure, memoryPressure, lowDisk, lowBattery, temperature }
+    public enum ID: String, Codable, Sendable {
+        case highCPU, thermalPressure, memoryPressure, lowDisk, lowBattery, temperature
+        var needsThreshold: Bool { self != .thermalPressure && self != .memoryPressure }
+    }
     public let id: ID
     public var enabled: Bool
     public var threshold: Double?

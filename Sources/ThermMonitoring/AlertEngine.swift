@@ -35,7 +35,8 @@ public struct AlertEngine: Sendable {
         for rule in rules {
             var state = states[rule.id] ?? State()
             defer { states[rule.id] = state }
-            guard rule.enabled else {
+            // A rule whose limit was cleared can't be judged, so it counts as switched off.
+            guard rule.enabled, rule.threshold != nil || !rule.id.needsThreshold else {
                 if let incident = state.incident { events.append(.recovered(incident.recovered(at: time))) }
                 state = State(lastNotifiedAt: state.lastNotifiedAt)
                 continue

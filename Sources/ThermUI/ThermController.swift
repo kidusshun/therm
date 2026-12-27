@@ -55,10 +55,11 @@ public final class ThermController: NSObject, NSPopoverDelegate, NSWindowDelegat
                 let events = model.apply(snapshot)
                 // Redrawing the menu bar costs macOS more than everything else in a round. It keeps the closed pace while a window shows the same numbers live.
                 let now = ProcessInfo.processInfo.systemUptime
-                let incomplete = shownItems?.contains { $0.text == Format.missing } != false
-                if incomplete || now - menuBarDrawnAt >= SamplingConfiguration().tick * 0.8 { menuBarDrawnAt = now; refreshStatusItem() }
+                // A dash gives way as soon as there is a number.
+                let arrived = zip(shownItems ?? [], model.menuBarItems()).contains { $0.text == Format.missing && $1.text != Format.missing }
+                if arrived || now - menuBarDrawnAt >= SamplingConfiguration().tick * 0.8 { menuBarDrawnAt = now; refreshStatusItem() }
                 await model.handle(events)
-                await model.history.record(snapshot, at: .now)
+                await model.record(snapshot)
             }
         }
         synchronize()

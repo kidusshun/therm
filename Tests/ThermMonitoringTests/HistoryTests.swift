@@ -154,6 +154,39 @@ import Testing
         #expect(points.map(\.maximum) == [10, 40, 30] && points.map(\.minimum) == [10, 20, 30])
     }
 
+    @Test func aRelaunchWithinABucketKeepsItsAppsStateAndPower() async throws {
+        let store = HistoryStore(url: temporary())
+        try await store.open()
+        var first = bucket(0, ["cpuLoad": [10]], apps: [("Xcode", 90)], state: .fair)
+        first.onPower = true
+        try await store.write([first], now: date(5)); try await store.flush(now: date(5))
+        try await store.write([bucket(0, ["cpuLoad": [30]], state: nil)], now: date(9)); try await store.flush(now: date(9))
+        let merged = try #require(try await store.buckets(.quarterHour, now: date(10)).first)
+        #expect(merged.processes.map(\.name) == ["Xcode"] && merged.thermalState == .fair && merged.onPower == true)
+    }
+
+    @Test func aDamagedBlockIsOnlyAGap() async throws {
+        let store = HistoryStore(url: temporary())
+        try await store.open()
+        try await store.write([bucket(0, ["cpuLoad": [10]]), bucket(600, ["cpuLoad": [30]])], now: date(610))
+        try await store.flush(now: date(610))
+        try await store.execute("UPDATE blocks SET data = x'00' WHERE start = (SELECT min(start) FROM blocks)")
+        #expect(try await store.points("cpuLoad", range: .quarterHour, now: date(610)).map(\.average) == [30])
+    }
+
+    @Test func aFailedWriteIsReportedAndClearsOnceItWorks() async throws {
+        let store = HistoryStore(url: temporary())
+        try await store.open()
+        try await store.execute("ALTER TABLE blocks RENAME TO hidden")
+        try await store.write([bucket(0, ["cpuLoad": [10]])], now: date(0))
+        await #expect(throws: HistoryError.self) { try await store.flush(now: date(0)) }
+        #expect(await store.problem != nil)
+        try await store.execute("ALTER TABLE hidden RENAME TO blocks")
+        try await store.flush(now: date(0))
+        #expect(await store.problem == nil)
+        #expect(try await store.scalar("SELECT count(*) FROM blocks") as? Int64 == 1)
+    }
+
     @Test func olderFilesAreConvertedWithoutLosingReadings() async throws {
         let url = temporary()
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -227,6 +260,15 @@ import Testing
         await recorder.flush()
         #expect(try await store.points("cpuTemperature", range: .hour, now: start.addingTimeInterval(130)).count >= 12)
     }
+}
+
+@Test func readingsFromBeforeSleepAreNotRecent() {
+    var recent = RecentHistory()
+    let night = MockSnapshots.referenceTime
+    recent.append(.init(time: night, values: [.cpuTemperature: 90]))
+    // Nine hours later on the clock, but only a minute of uptime.
+    recent.append(.init(time: .init(date: night.date.addingTimeInterval(32_400), uptime: night.uptime + 60), values: [.cpuTemperature: 40]))
+    #expect(recent.samples.map { $0.values[.cpuTemperature] } == [40])
 }
 
 @Test func seedingATrendKeepsOriginalTimesAndNeverOverwritesLiveSamples() {

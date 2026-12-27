@@ -384,7 +384,10 @@ private struct Explanation: View, Equatable {
 private struct AppRow: View, @MainActor Equatable {
     let process: SummaryModel.Process
 
-    static func == (a: Self, b: Self) -> Bool { a.process.id == b.process.id && a.process.name == b.process.name && a.process.text == b.process.text }
+    static func == (a: Self, b: Self) -> Bool {
+        // The bar is 60 points long, and its length also depends on the busiest app.
+        a.process.id == b.process.id && a.process.name == b.process.name && a.process.text == b.process.text && (a.process.share * 60).rounded() == (b.process.share * 60).rounded()
+    }
 
     var body: some View {
         HStack(spacing: 8) {

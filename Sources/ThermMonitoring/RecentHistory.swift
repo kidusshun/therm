@@ -77,8 +77,9 @@ public struct RecentHistory: Equatable, Sendable {
         if let last = samples.last { samples[samples.count - 1] = .init(time: last.time, values: totals.mapValues { $0.sum / $0.count }) }
         totals = sample.values.mapValues { .init(sum: $0, count: 1) }
         samples.append(sample)
-        let cutoff = sample.time.uptime - Self.span
-        samples.removeFirst(max(samples.prefix { $0.time.uptime < cutoff }.count, samples.count - Self.limit))
+        // By the clock on the wall: uptime stands still during sleep, so last night would still look recent in the morning.
+        let recent = sample.time.date.addingTimeInterval(-Self.span)...sample.time.date
+        samples = samples.filter { recent.contains($0.time.date) }.suffix(Self.limit)
     }
 }
 

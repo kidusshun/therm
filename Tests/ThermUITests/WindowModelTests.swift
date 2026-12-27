@@ -141,6 +141,35 @@ import Testing
         await app.history.store.close()
     }
 
+    @Test func incidentsLeaveTheListAfterADay() async throws {
+        defer { cleanUp() }
+        let old = SampleTime(date: Date().addingTimeInterval(-200_000), uptime: 0)
+        let first = makeApp()
+        await first.openHistory()
+        try await first.history.store.save(.init(id: UUID(), ruleID: .highCPU, startedAt: old, recoveredAt: old, peakValue: 90, processes: []))
+        await first.history.store.close()
+
+        let app = makeApp()
+        await app.openHistory()
+        #expect(app.incidents.isEmpty)
+        let time = SampleTime.now
+        app.preferences.alertRules[0].sustainedSeconds = 0
+        app.apply(MockSnapshots.make(.elevatedLoad, at: time), at: time)
+        app.apply(MockSnapshots.make(.idle, at: time), at: time)
+        #expect(app.incidents.first?.recoveredAt != nil)
+        let later = SampleTime(date: time.date.addingTimeInterval(90_000), uptime: time.uptime + 10)
+        app.apply(MockSnapshots.make(.idle, at: later), at: later)
+        #expect(app.incidents.isEmpty)
+        await app.history.store.close()
+    }
+
+    @Test func oneUnknownRuleLeavesTheOthersAlone() throws {
+        let saved = Data(#"{"alertRules":[{"id":"fromTheFuture","enabled":true},{"id":"highCPU","enabled":false,"threshold":65,"sustainedSeconds":30,"cooldownSeconds":600}]}"#.utf8)
+        let rules = try JSONDecoder().decode(MonitoringPreferences.self, from: saved).alertRules
+        #expect(rules.count == AlertRule.defaults.count)
+        #expect(rules.first { $0.id == .highCPU }.map { !$0.enabled && $0.threshold == 65 } == true)
+    }
+
     @Test func preferencesSurviveRelaunchAndIgnoreUnknownOrDamagedFields() throws {
         defer { cleanUp() }
         let app = makeApp()
