@@ -3,7 +3,8 @@
 APP = Therm
 BUNDLE_ID = com.kidusshun.Therm
 LOCAL_DERIVED_DATA ?= $(CURDIR)/build/therm
-LOCAL_XCODE_ARGS = -project Stats.xcodeproj -scheme Therm -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath "$(LOCAL_DERIVED_DATA)" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM=
+# Built for Apple Silicon on any Mac, because GitHub's Intel machines are the ones that are free.
+LOCAL_XCODE_ARGS = -project Stats.xcodeproj -scheme Therm -configuration Debug -destination 'generic/platform=macOS' ARCHS=arm64 -derivedDataPath "$(LOCAL_DERIVED_DATA)" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM=
 
 # Local targets compile and inspect artifacts; they never launch or install the app.
 build: local-build
